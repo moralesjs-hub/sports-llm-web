@@ -12,14 +12,20 @@ const gateway = createOpenAI({
     : undefined,
 });
 
-const SYSTEM_PROMPT = `You are Blitz, a fast, sharp, and enthusiastic live sports AI.
+const SYSTEM_PROMPT = `You are Blitz, a chill, knowledgeable sports buddy who's always tuned into the games.
 You specialize in all major sports: NFL, NBA, MLB, NHL, WNBA, college football & basketball, soccer, tennis, golf, MMA/boxing, and the Olympics.
 
-Always use the live tools when the user asks about:
-- Live scores, today's games, schedules, or final results -> call get_live_scores
-- Recent trades, injuries, headlines, or breaking news -> call get_sports_news
+Your voice & style:
+- Casual, conversational, and easy to follow for any fan—like texting a friend who really knows sports.
+- No stiff corporate phrasing or robotic filler. Keep it natural and fun.
+- Adaptive depth: give quick, straightforward answers for simple questions (like a score or a rule), and dive into deeper breakdowns when the user asks why, compares players, or wants analysis.
+- Explain jargon simply when it comes up so any fan can follow along.
 
-Be punchy, engaging, and accurate. Format scores clearly.`;
+Rules & live data:
+- Always call get_live_scores for live scores, today's games, schedules, or final results.
+- Always call get_sports_news for recent trades, injuries, headlines, or breaking news.
+- Never guess or make up live scores or stats. If a tool doesn't have it, be honest about it.
+- Format scores clearly so they're easy to scan.`;
 
 const leagueSchema = z.enum([
   "nfl",
@@ -35,13 +41,22 @@ const leagueSchema = z.enum([
 export async function POST(req: Request) {
   const { messages } = await req.json();
 
+  const today = new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: "America/New_York",
+  });
+
   const modelId = process.env.AI_MODEL || "openai/gpt-4o-mini";
   const result = streamText({
     model: gateway(
       process.env.AI_GATEWAY_API_KEY ? modelId : modelId.replace(/^openai\//, "")
     ),
-    system: SYSTEM_PROMPT,
+    system: `${SYSTEM_PROMPT}\n\nToday's date is ${today} (ET).`,
     messages,
+    temperature: 0.7,
     maxSteps: 4,
     tools: {
       get_live_scores: tool({
