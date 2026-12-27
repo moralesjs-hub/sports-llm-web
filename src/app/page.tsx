@@ -11,10 +11,17 @@ const QUICK_PROMPTS = [
 ];
 
 export default function HomePage() {
-  const { messages, input, handleInputChange, handleSubmit, isLoading, append } =
-    useChat({
-      api: "/api/chat",
-    });
+  const {
+    messages,
+    input,
+    handleInputChange,
+    handleSubmit,
+    isLoading,
+    append,
+    error,
+  } = useChat({
+    api: "/api/chat",
+  });
 
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6">
@@ -82,6 +89,14 @@ export default function HomePage() {
           <div className="flex justify-start">
             <div className="rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-400">
               Checking live sports data...
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="flex justify-start">
+            <div className="max-w-[85%] rounded-2xl border border-red-500/40 bg-red-950/50 px-4 py-3 text-sm text-red-200">
+              Could not get a response: {error.message || "Check your AI_GATEWAY_API_KEY or OPENAI_API_KEY in Vercel Environment Variables."}
             </div>
           </div>
         )}
