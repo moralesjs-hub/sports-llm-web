@@ -31,9 +31,9 @@ export default function HomePage() {
             <Trophy className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-white">Live Sports AI</h1>
+            <h1 className="text-lg font-semibold text-white">Blitz</h1>
             <p className="text-xs text-slate-400">
-              Real-time ESPN scores, breaking news & sports Q&amp;A
+              Fast, live sports AI — scores, news &amp; takes
             </p>
           </div>
         </div>
