@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useChat } from "ai/react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   Activity,
   ArrowUp,
@@ -322,17 +324,100 @@ export default function HomePage() {
                     )}
 
                     {/* Message Surface */}
-                    {m.content && (
-                      <div
-                        className={`whitespace-pre-wrap text-sm leading-relaxed ${
-                          isUser
-                            ? "rounded-2xl bg-zinc-100 px-4 py-2.5 font-medium text-zinc-950"
-                            : "rounded-2xl border border-zinc-800 bg-zinc-900/70 px-4 py-3 text-zinc-100"
-                        }`}
-                      >
-                        {m.content}
-                      </div>
-                    )}
+                    {m.content &&
+                      (isUser ? (
+                        <div className="whitespace-pre-wrap rounded-2xl bg-zinc-100 px-4 py-2.5 text-sm font-medium leading-relaxed text-zinc-950">
+                          {m.content}
+                        </div>
+                      ) : (
+                        <div className="w-full rounded-2xl border border-zinc-800 bg-zinc-900/70 px-4 py-3 text-sm leading-relaxed text-zinc-100">
+                          <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            components={{
+                              p: ({ children }) => (
+                                <p className="mb-3 last:mb-0 text-zinc-200">
+                                  {children}
+                                </p>
+                              ),
+                              strong: ({ children }) => (
+                                <strong className="font-semibold text-zinc-50">
+                                  {children}
+                                </strong>
+                              ),
+                              h1: ({ children }) => (
+                                <h1 className="font-display mb-2 mt-3 text-base font-semibold text-zinc-50 first:mt-0">
+                                  {children}
+                                </h1>
+                              ),
+                              h2: ({ children }) => (
+                                <h2 className="font-display mb-2 mt-3 text-sm font-semibold text-zinc-50 first:mt-0">
+                                  {children}
+                                </h2>
+                              ),
+                              h3: ({ children }) => (
+                                <h3 className="font-display mb-1.5 mt-3 text-sm font-semibold text-zinc-100 first:mt-0">
+                                  {children}
+                                </h3>
+                              ),
+                              ul: ({ children }) => (
+                                <ul className="mb-3 list-disc space-y-1.5 pl-4 text-zinc-200 last:mb-0">
+                                  {children}
+                                </ul>
+                              ),
+                              ol: ({ children }) => (
+                                <ol className="mb-3 list-decimal space-y-1.5 pl-4 text-zinc-200 last:mb-0">
+                                  {children}
+                                </ol>
+                              ),
+                              li: ({ children }) => (
+                                <li className="leading-relaxed">{children}</li>
+                              ),
+                              table: ({ children }) => (
+                                <div className="my-3 overflow-x-auto rounded-xl border border-zinc-800 bg-[#0a0a0b]">
+                                  <table className="w-full border-collapse text-left text-xs sm:text-sm">
+                                    {children}
+                                  </table>
+                                </div>
+                              ),
+                              thead: ({ children }) => (
+                                <thead className="border-b border-zinc-800 bg-zinc-900">
+                                  {children}
+                                </thead>
+                              ),
+                              th: ({ children }) => (
+                                <th className="whitespace-nowrap px-3.5 py-2.5 text-xs font-semibold text-zinc-400">
+                                  {children}
+                                </th>
+                              ),
+                              tbody: ({ children }) => (
+                                <tbody className="divide-y divide-zinc-800/80">
+                                  {children}
+                                </tbody>
+                              ),
+                              tr: ({ children }) => (
+                                <tr className="transition-colors hover:bg-zinc-900/50">
+                                  {children}
+                                </tr>
+                              ),
+                              td: ({ children }) => (
+                                <td className="px-3.5 py-2.5 tabular-nums text-zinc-200">
+                                  {children}
+                                </td>
+                              ),
+                              code: ({ children }) => (
+                                <code className="rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-100">
+                                  {children}
+                                </code>
+                              ),
+                              hr: () => (
+                                <hr className="my-3 border-zinc-800" />
+                              ),
+                            }}
+                          >
+                            {m.content}
+                          </ReactMarkdown>
+                        </div>
+                      ))}
 
                     {!isUser && m.content && !isLoading && (
                       <button

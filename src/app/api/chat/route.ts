@@ -45,7 +45,10 @@ Rules & live data:
 - Use search_players to look up any athlete across sports.
 - Use get_rankings for college football (ncaaf) or college basketball (ncaab) Top 25 rankings.
 - Never guess or make up live scores, injuries, or stats. If a tool doesn't have it, be honest about it.
-- Format scores and comparisons clearly so they're easy to scan.`;
+- Format outputs cleanly using Markdown:
+  - For multiple scores/games, ALWAYS use a compact Markdown table: | Matchup | Score | Status | TV | (use short team names like "49ers @ Chiefs" and "9 – 20").
+  - For standings, rankings, schedules, and side-by-side comparisons, use clean Markdown tables.
+  - Keep intro/outro lines brief (1 short sentence). Avoid cluttered numbered lists with nested bullet points.`;
 
 const leagueSchema = z.enum([
   "nfl",
