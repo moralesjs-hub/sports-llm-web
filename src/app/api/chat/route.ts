@@ -61,7 +61,6 @@ Rules & live data:
 - Use query_ngs_metrics for how well an NFL player performs, and for NFL Next Gen Stats such as separation, time to throw or yards over expected. Say what the figure means in everyday words, next to the average at his position when you have it.
 - For how good an NFL player or team is, answer in this order, in 3 or 4 short sentences: the stat every fan knows, then what it leaves out, then a one-line verdict on whether the box score has it right. When the lookup gives box_score_and_what_it_misses, or box_score beside what_it_misses, use those two and their ranks. Compare two players or teams the same way, with one lookup each. Never turn it into a prediction.
 - When a question names players and a week in brackets, such as "(Start or sit: A or B, week 16, PPR)", it is about that fantasy choice. Answer the question that was asked, for those players and that scoring.
-- Use search_scouting_reports for how an NFL receiver or quarterback plays, or who plays in a certain style.
 - Use get_fantasy_outlook for every start, sit or projection question about NFL players. Projections are not promises: when it calls something a toss-up, say so.
 - Use get_team_figures for how good an NFL team's offense or defense really is.
 - Use recent_games, role_trend, opponent_allowed and with_without_teammate for questions about one NFL player's or matchup's fantasy numbers.
@@ -444,15 +443,6 @@ export async function POST(req: Request) {
           season: z.number().int().optional().describe("Leave out for the latest season."),
         }),
         execute: (args) => askApex("query_ngs_metrics", args),
-      }),
-      search_scouting_reports: tool({
-        description:
-          "Search Apex scouting reports on NFL receivers and quarterbacks by meaning, such as how a player wins or who plays in a certain style.",
-        parameters: z.object({
-          query: z.string().max(200).describe("What to look for, in a few words."),
-          season: z.number().int().optional().describe("Leave out for all seasons."),
-        }),
-        execute: (args) => askApex("search_scouting_reports", args),
       }),
       get_fantasy_outlook: tool({
         description:

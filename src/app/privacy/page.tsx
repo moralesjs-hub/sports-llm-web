@@ -61,8 +61,8 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong>Apex:</strong> When Blitz looks up Next Gen Stats,
-              scouting reports, or fantasy projections, it sends the player
-              names or search words to Apex, and nothing about you.
+              team figures, or fantasy projections, it sends the player and
+              team names to Apex, and nothing about you.
             </li>
           </ul>
         </section>

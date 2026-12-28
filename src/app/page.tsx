@@ -163,8 +163,6 @@ function getToolMeta(toolName: string) {
       return { label: "Player search", icon: Search };
     case "query_ngs_metrics":
       return { label: "Next Gen Stats", icon: BarChart3 };
-    case "search_scouting_reports":
-      return { label: "Scouting reports", icon: Search };
     case "get_fantasy_outlook":
       return { label: "Fantasy outlook", icon: Trophy };
     case "get_team_figures":

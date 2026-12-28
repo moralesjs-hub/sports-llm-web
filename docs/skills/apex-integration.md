@@ -5,7 +5,7 @@ A change here is live in Apex as soon as it is deployed.
 
 - `src/lib/apex.ts` holds Apex's address, the lookups at Apex and the check of its messages. `NEXT_PUBLIC_APEX_URL` points at another copy of Apex. It is read when the site is built.
 - `next.config.ts` lets only Apex frame this site (`frame-ancestors`).
-- `query_ngs_metrics`, `search_scouting_reports` and `get_fantasy_outlook` ask Apex. Their arguments are declared in `src/blitz/tools.py` there, so change both.
+- `query_ngs_metrics`, `get_fantasy_outlook` and the other lookups in `ApexLookup` ask Apex. Their arguments are declared in `src/blitz/tools.py` there, so change both.
 - Messages to Apex: `blitz:ready` once a question can be taken, `blitz:close` when Escape is pressed with nothing open. From Apex: `blitz:ask` with a question.
 - Links inside the frame have to open in a new tab.
 - Browsers save chats made inside Apex apart from those made here.
