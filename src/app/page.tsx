@@ -162,6 +162,7 @@ export default function HomePage() {
   const [teamDraft, setTeamDraft] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeSuggestion, setActiveSuggestion] = useState(0);
+  const [correctionNote, setCorrectionNote] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<BlitzPreferences>({
     favoriteTeams: [],
     fantasyFormat: "None",
@@ -207,12 +208,12 @@ export default function HomePage() {
   };
 
   const addTeam = (explicitName?: string) => {
-    const candidate =
+    const typed = teamDraft.trim();
+    const matched =
       explicitName ??
       suggestions[activeSuggestion]?.name ??
-      suggestions[0]?.name ??
-      teamDraft.trim();
-    const cleaned = candidate.trim();
+      suggestions[0]?.name;
+    const cleaned = (matched ?? typed).trim();
     if (!cleaned) return;
     if (
       prefs.favoriteTeams.some((t) => t.toLowerCase() === cleaned.toLowerCase()) ||
@@ -222,6 +223,19 @@ export default function HomePage() {
       setShowSuggestions(false);
       return;
     }
+
+    if (
+      typed &&
+      matched &&
+      !explicitName &&
+      !matched.toLowerCase().includes(typed.toLowerCase())
+    ) {
+      setCorrectionNote(`Corrected "${typed}" → ${matched}`);
+      setTimeout(() => setCorrectionNote(null), 3500);
+    } else {
+      setCorrectionNote(null);
+    }
+
     updatePrefs({ ...prefs, favoriteTeams: [...prefs.favoriteTeams, cleaned] });
     setTeamDraft("");
     setShowSuggestions(false);
@@ -413,6 +427,11 @@ export default function HomePage() {
                     </div>
                   )}
                 </div>
+                {correctionNote && (
+                  <p className="mt-1.5 text-xs text-[#22c55e]">
+                    {correctionNote}
+                  </p>
+                )}
                 {prefs.favoriteTeams.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
                     {prefs.favoriteTeams.map((team) => (
