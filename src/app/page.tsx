@@ -274,7 +274,16 @@ export default function HomePage() {
           <div className="space-y-6">
             {messages.map((m) => {
               const isUser = m.role === "user";
-              const toolInvocations = m.toolInvocations ?? [];
+              const rawToolInvocations = m.toolInvocations ?? [];
+              // Deduplicate tool badges by toolName (keeping latest state)
+              const toolInvocations = Array.from(
+                new Map(rawToolInvocations.map((inv) => [inv.toolName, inv])).values()
+              );
+              const cleanContent = m.content
+                ? m.content
+                    .replace(/<br\s*\/?>/gi, " · ")
+                    .replace(/(\d+)\s*-\s*(\d+)/g, "$1\u00A0–\u00A0$2")
+                : "";
 
               return (
                 <div
@@ -400,7 +409,7 @@ export default function HomePage() {
                                 </tr>
                               ),
                               td: ({ children }) => (
-                                <td className="px-3.5 py-2.5 tabular-nums text-zinc-200">
+                                <td className="px-3.5 py-2.5 align-top tabular-nums text-zinc-200 first:whitespace-nowrap">
                                   {children}
                                 </td>
                               ),
@@ -414,7 +423,7 @@ export default function HomePage() {
                               ),
                             }}
                           >
-                            {m.content}
+                            {cleanContent}
                           </ReactMarkdown>
                         </div>
                       ))}

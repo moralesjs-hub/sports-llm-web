@@ -46,8 +46,10 @@ Rules & live data:
 - Use get_rankings for college football (ncaaf) or college basketball (ncaab) Top 25 rankings.
 - Never guess or make up live scores, injuries, or stats. If a tool doesn't have it, be honest about it.
 - Format outputs cleanly using Markdown:
-  - For multiple scores/games, ALWAYS use a compact Markdown table: | Matchup | Score | Status | TV | (use short team names like "49ers @ Chiefs" and "9 – 20").
-  - For standings, rankings, schedules, and side-by-side comparisons, use clean Markdown tables.
+  - For multiple scores/games, ALWAYS use a compact Markdown table: | Matchup | Score | Status | TV | (use short team names like "49ers @ Chiefs" and "9–20" with no spaces around the en-dash).
+  - For standings, rankings, schedules, and side-by-side comparisons, use clean Markdown tables with short single-line values.
+  - NEVER use raw HTML tags like <br> inside Markdown tables. If you want to share recent news headlines alongside a comparison table, put them as a short bulleted list underneath the table.
+  - When comparing two teams, call compare_teams once (do not also call get_team_info separately for the same teams).
   - Keep intro/outro lines brief (1 short sentence). Avoid cluttered numbered lists with nested bullet points.`;
 
 const leagueSchema = z.enum([
