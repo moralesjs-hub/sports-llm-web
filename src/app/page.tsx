@@ -4,6 +4,23 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "ai/react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { HistoryDrawer } from "@/components/HistoryDrawer";
+import { ImageAttachmentBar } from "@/components/ImageAttachmentBar";
+import {
+  clearAllConversations,
+  deleteConversation,
+  loadConversations,
+  saveConversations,
+  upsertConversation,
+  type SavedConversation,
+} from "@/lib/chat-history";
+import {
+  ALLOWED_IMAGE_TYPES,
+  MAX_IMAGE_COUNT,
+  compressImageToDataUrl,
+  extractImageFiles,
+  type PendingImage,
+} from "@/lib/image-attachments";
 import { searchTeams } from "@/lib/teams";
 import {
   Activity,
@@ -14,6 +31,8 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  History,
+  ImagePlus,
   Loader2,
   Newspaper,
   Plus,
@@ -155,19 +174,66 @@ interface BlitzPreferences {
   fantasyFormat: FantasyFormat;
 }
 
+function formatChatError(rawMessage: string | undefined): string {
+  const fallback =
+    "Something went wrong. Check your AI_GATEWAY_API_KEY or OPENAI_API_KEY in Vercel Environment Variables.";
+  if (!rawMessage) return fallback;
+  try {
+    const parsed = JSON.parse(rawMessage) as { error?: unknown };
+    if (typeof parsed.error === "string" && parsed.error.trim().length > 0) {
+      return parsed.error;
+    }
+  } catch {
+    // Not JSON; sanitize below
+  }
+  const trimmed = rawMessage.trim();
+  if (trimmed.startsWith("<") || trimmed.length > 260) {
+    return "Request failed unexpectedly. Please try again.";
+  }
+  return trimmed;
+}
+
+function createConversationId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `chat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export default function HomePage() {
   const [activeLeague, setActiveLeague] = useState<LeagueTab>("ALL");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [conversations, setConversations] = useState<SavedConversation[]>([]);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [teamDraft, setTeamDraft] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeSuggestion, setActiveSuggestion] = useState(0);
   const [correctionNote, setCorrectionNote] = useState<string | null>(null);
+  const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
+  const [isProcessingImages, setIsProcessingImages] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [prefs, setPrefs] = useState<BlitzPreferences>({
     favoriteTeams: [],
     fantasyFormat: "None",
   });
   const endRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const conversationsRef = useRef<SavedConversation[]>([]);
+  const skipNextSaveRef = useRef(false);
+  const lastSubmittedImagesRef = useRef<PendingImage[]>([]);
+  const activeConvIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  useEffect(() => {
+    activeConvIdRef.current = activeConvId;
+  }, [activeConvId]);
 
   const suggestions = useMemo(
     () => searchTeams(teamDraft, prefs.favoriteTeams, 6),
@@ -196,6 +262,8 @@ export default function HomePage() {
     } catch {
       // Ignore storage errors
     }
+    setConversations(loadConversations());
+    setHistoryLoaded(true);
   }, []);
 
   const updatePrefs = (next: BlitzPreferences) => {
@@ -257,18 +325,158 @@ export default function HomePage() {
     handleInputChange,
     handleSubmit,
     isLoading,
+    stop,
     append,
     setMessages,
     error,
   } = useChat({
     api: "/api/chat",
+    keepLastMessageOnError: false,
     body: {
       preferences: {
         favoriteTeams: prefs.favoriteTeams,
         fantasyFormat: prefs.fantasyFormat === "None" ? undefined : prefs.fantasyFormat,
       },
     },
+    onError: () => {
+      if (lastSubmittedImagesRef.current.length > 0) {
+        setPendingImages(lastSubmittedImagesRef.current);
+        lastSubmittedImagesRef.current = [];
+      }
+    },
+    onFinish: () => {
+      lastSubmittedImagesRef.current = [];
+    },
   });
+
+  // Auto-save completed non-empty chats to localStorage (no side effects inside updater)
+  useEffect(() => {
+    if (!historyLoaded || isLoading || error || messages.length === 0) return;
+
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
+
+    const id = activeConvId ?? createConversationId();
+    if (!activeConvId) {
+      setActiveConvId(id);
+      return;
+    }
+
+    const prev = conversationsRef.current;
+    const existing = prev.find((c) => c.id === id);
+    const next = upsertConversation(prev, {
+      id,
+      messages,
+      existingCreatedAt: existing?.createdAt,
+    });
+    conversationsRef.current = next;
+    saveConversations(next);
+    setConversations(next);
+  }, [historyLoaded, isLoading, error, messages, activeConvId]);
+
+  const startNewChat = () => {
+    stop();
+    skipNextSaveRef.current = true;
+    lastSubmittedImagesRef.current = [];
+    setMessages([]);
+    setActiveConvId(null);
+    setPendingImages([]);
+    setImageError(null);
+    setHistoryOpen(false);
+  };
+
+  const selectConversation = (conv: SavedConversation) => {
+    stop();
+    skipNextSaveRef.current = true;
+    lastSubmittedImagesRef.current = [];
+    setActiveConvId(conv.id);
+    setMessages(conv.messages);
+    setPendingImages([]);
+    setImageError(null);
+  };
+
+  const handleDeleteConversation = (id: string) => {
+    const next = deleteConversation(conversationsRef.current, id);
+    conversationsRef.current = next;
+    saveConversations(next);
+    setConversations(next);
+    if (activeConvIdRef.current === id) {
+      stop();
+      skipNextSaveRef.current = true;
+      setMessages([]);
+      setActiveConvId(null);
+    }
+  };
+
+  const handleClearAllConversations = () => {
+    stop();
+    skipNextSaveRef.current = true;
+    clearAllConversations();
+    conversationsRef.current = [];
+    setConversations([]);
+    setMessages([]);
+    setActiveConvId(null);
+  };
+
+  const addImageFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    setImageError(null);
+    const remaining = MAX_IMAGE_COUNT - pendingImages.length;
+    if (remaining <= 0) {
+      setImageError(`You can attach up to ${MAX_IMAGE_COUNT} images per message.`);
+      return;
+    }
+    const queue = files.slice(0, remaining);
+    if (files.length > remaining) {
+      setImageError(`Only the first ${remaining} image(s) were added (max ${MAX_IMAGE_COUNT}).`);
+    }
+
+    setIsProcessingImages(true);
+    try {
+      const processed: PendingImage[] = [];
+      for (const file of queue) {
+        try {
+          const item = await compressImageToDataUrl(file);
+          processed.push(item);
+        } catch (err) {
+          setImageError(
+            err instanceof Error ? err.message : "Could not process that image."
+          );
+        }
+      }
+      if (processed.length > 0) {
+        setPendingImages((prev) => [...prev, ...processed].slice(0, MAX_IMAGE_COUNT));
+      }
+    } finally {
+      setIsProcessingImages(false);
+    }
+  };
+
+  const onFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (isLoading || isProcessingImages) return;
+    if (!input.trim() && pendingImages.length === 0) return;
+
+    if (!activeConvId) {
+      setActiveConvId(createConversationId());
+    }
+
+    lastSubmittedImagesRef.current = pendingImages;
+    const attachments = pendingImages.map(({ name, contentType, url }) => ({
+      name,
+      contentType,
+      url,
+    }));
+
+    handleSubmit(e, {
+      experimental_attachments: attachments.length > 0 ? attachments : undefined,
+      allowEmptySubmit: attachments.length > 0,
+    });
+    setPendingImages([]);
+    setImageError(null);
+  };
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -299,25 +507,46 @@ export default function HomePage() {
               <h1 className="font-display text-base font-semibold tracking-tight text-zinc-100">
                 Blitz
               </h1>
-              <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+              <span className="hidden items-center gap-1.5 text-xs text-zinc-400 sm:inline-flex">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" />
                 Live sports
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={() => setPrefsOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+              aria-label="History"
+              onClick={() => {
+                setPrefsOpen(false);
+                setHistoryOpen((v) => !v);
+              }}
+              className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 ${
+                historyOpen
+                  ? "border-zinc-600 bg-zinc-800 text-zinc-50"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800"
+              }`}
+            >
+              <History className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span className="hidden sm:inline">History</span>
+            </button>
+
+            <button
+              type="button"
+              aria-label="My teams"
+              onClick={() => {
+                setHistoryOpen(false);
+                setPrefsOpen((v) => !v);
+              }}
+              className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 ${
                 prefsOpen
                   ? "border-zinc-600 bg-zinc-800 text-zinc-50"
                   : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800"
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
-              My teams
+              <span className="hidden sm:inline">My teams</span>
               {hasPrefs && (
                 <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" />
               )}
@@ -326,11 +555,12 @@ export default function HomePage() {
             {messages.length > 0 && (
               <button
                 type="button"
-                onClick={() => setMessages([])}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800"
+                aria-label="New chat"
+                onClick={startNewChat}
+                className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800 sm:px-3"
               >
                 <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-                New chat
+                <span className="hidden sm:inline">New chat</span>
               </button>
             )}
           </div>
@@ -484,7 +714,11 @@ export default function HomePage() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 pb-36 pt-8 sm:px-6">
+      <main
+        className={`mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 pt-8 sm:px-6 ${
+          pendingImages.length > 0 || imageError ? "pb-56" : "pb-36"
+        }`}
+      >
         {messages.length === 0 ? (
           <div className="my-auto flex flex-col items-start py-6">
             <h2 className="font-display max-w-xl text-balance text-3xl font-semibold tracking-tight text-zinc-50 sm:text-5xl sm:leading-[1.08]">
@@ -525,7 +759,12 @@ export default function HomePage() {
                 <button
                   key={item.prompt}
                   type="button"
-                  onClick={() => append({ role: "user", content: item.prompt })}
+                  onClick={() => {
+                    if (!activeConvId) {
+                      setActiveConvId(createConversationId());
+                    }
+                    append({ role: "user", content: item.prompt });
+                  }}
                   className="group flex w-full items-center justify-between gap-4 py-4 text-left transition-colors hover:bg-zinc-900/50 sm:px-2"
                 >
                   <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
@@ -556,7 +795,11 @@ export default function HomePage() {
               const cleanContent = m.content
                 ? m.content
                     .replace(/<br\s*\/?>/gi, " · ")
-                    .replace(/(\d+)\s*-\s*(\d+)/g, "$1\u00A0–\u00A0$2")
+                    .replace(
+                      /(?<!\d-)(\b\d{1,3})\s*-\s*(\d{1,3}\b)(?!-\d)/g,
+                      "$1\u2011\u2013\u2011$2"
+                    )
+                    .replace(/\u2011\u2013\u2011/g, "\u2060–\u2060")
                 : "";
 
               return (
@@ -607,6 +850,29 @@ export default function HomePage() {
                     )}
 
                     {/* Message Surface */}
+                    {isUser &&
+                      Array.isArray(m.experimental_attachments) &&
+                      m.experimental_attachments.some((att) =>
+                        att.contentType?.startsWith("image/") && att.url
+                      ) && (
+                        <div className="flex flex-wrap justify-end gap-2">
+                          {m.experimental_attachments
+                            .filter(
+                              (att) =>
+                                att.contentType?.startsWith("image/") && att.url
+                            )
+                            .map((att, idx) => (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                key={`${m.id}-img-${idx}`}
+                                src={att.url}
+                                alt={att.name ?? "Attached sports screenshot"}
+                                className="max-h-56 max-w-[280px] rounded-xl border border-zinc-800 bg-[#121215] object-contain"
+                              />
+                            ))}
+                        </div>
+                      )}
+
                     {m.content &&
                       (isUser ? (
                         <div className="whitespace-pre-wrap rounded-2xl bg-zinc-100 px-4 py-2.5 text-sm font-medium leading-relaxed text-zinc-950">
@@ -742,13 +1008,12 @@ export default function HomePage() {
             )}
 
             {error && (
-              <div className="flex items-start gap-3">
+              <div role="alert" className="flex items-start gap-3">
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-red-400">
                   <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.75} />
                 </div>
                 <div className="max-w-[85%] rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm text-red-300">
-                  {error.message ||
-                    "Something went wrong. Check your AI_GATEWAY_API_KEY or OPENAI_API_KEY in Vercel Environment Variables."}
+                  {formatChatError(error.message)}
                 </div>
               </div>
             )}
@@ -758,28 +1023,130 @@ export default function HomePage() {
         )}
       </main>
 
+      {/* Slide-over History Drawer */}
+      <HistoryDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        conversations={conversations}
+        activeId={activeConvId}
+        onSelect={selectConversation}
+        onNewChat={startNewChat}
+        onDelete={handleDeleteConversation}
+        onClearAll={handleClearAllConversations}
+      />
+
       {/* Solid Flat Input Dock (outer 20px, padding 8px -> inner 12px) */}
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-800 bg-[#0a0a0b] py-4">
-        <form onSubmit={handleSubmit} className="mx-auto max-w-3xl px-4 sm:px-6">
-          <div className="flex items-center gap-2 rounded-[20px] border border-zinc-700 bg-zinc-900 p-2 pl-4 transition-colors focus-within:border-zinc-500">
-            <input
-              value={input}
-              onChange={handleInputChange}
-              placeholder={
-                activeLeague === "ALL"
-                  ? "Ask Blitz about scores, injuries, trades, or matchups..."
-                  : `Ask Blitz about ${activeLeague}...`
-              }
-              className="flex-1 bg-transparent py-1.5 text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={isLoading || !input.trim()}
-              aria-label="Send message"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[#22c55e] text-[#0a0a0b] transition-opacity hover:opacity-90 disabled:opacity-30"
-            >
-              <ArrowUp className="h-4 w-4" strokeWidth={2.25} />
-            </button>
+        <form
+          onSubmit={onFormSubmit}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isDragging) setIsDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setIsDragging(false);
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            const files = extractImageFiles(e.dataTransfer.files);
+            if (files.length > 0) void addImageFiles(files);
+          }}
+          className="mx-auto max-w-3xl px-4 sm:px-6"
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={ALLOWED_IMAGE_TYPES.join(",")}
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              const files = extractImageFiles(e.target.files);
+              if (files.length > 0) void addImageFiles(files);
+              e.target.value = "";
+            }}
+          />
+
+          <div
+            className={`rounded-[20px] border transition-colors focus-within:border-zinc-500 ${
+              isDragging
+                ? "border-dashed border-zinc-500 bg-[#121215]"
+                : "border-zinc-700 bg-zinc-900"
+            }`}
+          >
+            <div className="px-2 pt-2 empty:hidden">
+              <ImageAttachmentBar
+                images={pendingImages}
+                onRemove={(id) =>
+                  setPendingImages((prev) => prev.filter((img) => img.id !== id))
+                }
+                isProcessing={isProcessingImages}
+                error={imageError}
+                onDismissError={() => setImageError(null)}
+              />
+            </div>
+
+            <div className="flex items-center gap-2 p-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={
+                  isLoading ||
+                  isProcessingImages ||
+                  pendingImages.length >= MAX_IMAGE_COUNT
+                }
+                aria-label="Attach screenshot or image"
+                title="Attach image (PNG, JPEG, WebP)"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-zinc-800 bg-[#0a0a0b] text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-35"
+              >
+                <ImagePlus className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+
+              <input
+                value={input}
+                onChange={handleInputChange}
+                onPaste={(e) => {
+                  const files = extractImageFiles(e.clipboardData.files);
+                  const itemFiles: File[] = [];
+                  if (files.length === 0 && e.clipboardData.items) {
+                    for (const item of Array.from(e.clipboardData.items)) {
+                      if (item.kind === "file") {
+                        const f = item.getAsFile();
+                        if (f) itemFiles.push(f);
+                      }
+                    }
+                  }
+                  const picked =
+                    files.length > 0 ? files : extractImageFiles(itemFiles);
+                  if (picked.length > 0) {
+                    e.preventDefault();
+                    void addImageFiles(picked);
+                  }
+                }}
+                placeholder={
+                  pendingImages.length > 0
+                    ? "Ask Blitz about this image (or just hit send)..."
+                    : activeLeague === "ALL"
+                    ? "Ask Blitz about scores, injuries, trades, or matchups..."
+                    : `Ask Blitz about ${activeLeague}...`
+                }
+                className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={
+                  isLoading ||
+                  isProcessingImages ||
+                  (!input.trim() && pendingImages.length === 0)
+                }
+                aria-label="Send message"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[#22c55e] text-[#0a0a0b] transition-opacity hover:opacity-90 disabled:opacity-30"
+              >
+                <ArrowUp className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+            </div>
           </div>
         </form>
       </div>

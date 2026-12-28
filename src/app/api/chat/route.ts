@@ -1,5 +1,5 @@
 import { createOpenAI } from "@ai-sdk/openai";
-import { streamText, tool } from "ai";
+import { convertToCoreMessages, streamText, tool, type Message } from "ai";
 import { z } from "zod";
 import {
   getGameSummary,
@@ -13,6 +13,14 @@ import {
   getTeamSchedule,
   searchAthletes,
 } from "@/lib/espn";
+import { validateIncomingAttachments } from "@/lib/image-attachments";
+import {
+  LIMITS,
+  checkRateLimit,
+  getClientIp,
+  rateLimitHeaders,
+  validateChatRequest,
+} from "@/lib/rate-limit";
 
 export const maxDuration = 30;
 
@@ -54,6 +62,8 @@ Rules & live data:
   - For standings, rankings, schedules, and side-by-side comparisons, use clean Markdown tables with short single-line values.
   - NEVER use raw HTML tags like <br> inside Markdown tables. If you want to share recent news headlines alongside a comparison table, put them as a short bulleted list underneath the table.
   - When comparing two teams, call compare_teams once (do not also call get_team_info separately for the same teams).
+  - When the user shares a screenshot or image (box score, stat graphic, standings chart, or injury post), read the visible details carefully, never guess obscured or cropped values, ask a quick clarifying question if sent with no text, and cross-check live ESPN tools if they ask for updates or context.
+  - Keep text clean and plain: never use emojis.
   - Keep intro/outro lines brief (1 short sentence). Avoid cluttered numbered lists with nested bullet points.`;
 
 const leagueSchema = z.enum([
@@ -67,15 +77,150 @@ const leagueSchema = z.enum([
   "soccer",
 ]);
 
+const MAX_TOTAL_IMAGES_PER_REQUEST = 4;
+
+async function readBodyWithByteLimit(
+  req: Request,
+  maxBytes: number
+): Promise<{ ok: true; text: string } | { ok: false }> {
+  if (!req.body) {
+    return { ok: true, text: "" };
+  }
+
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return { ok: true, text: new TextDecoder("utf-8").decode(merged) };
+}
+
 export async function POST(req: Request) {
-  const body = await req.json();
+  if (!process.env.AI_GATEWAY_API_KEY && !process.env.OPENAI_API_KEY) {
+    return Response.json(
+      { error: "Server API key is not configured.", code: "MISSING_API_KEY" },
+      { status: 500 }
+    );
+  }
+
+  const ip = getClientIp(req);
+  const limit = await checkRateLimit(ip);
+  const rlHeaders = rateLimitHeaders(limit);
+  if (!limit.allowed) {
+    return Response.json(
+      {
+        error: `Too many requests. Try again in ${limit.retryAfterSeconds}s.`,
+        code: "RATE_LIMITED",
+        retryAfter: limit.retryAfterSeconds,
+      },
+      { status: 429, headers: rlHeaders }
+    );
+  }
+
+  const contentLength = Number(req.headers.get("content-length") ?? 0);
+  if (Number.isFinite(contentLength) && contentLength > LIMITS.maxRequestBytes) {
+    return Response.json(
+      {
+        error: "Request payload is too large. Try smaller screenshots or start a new chat.",
+        code: "PAYLOAD_TOO_LARGE",
+      },
+      { status: 413, headers: rlHeaders }
+    );
+  }
+
+  const bodyRead = await readBodyWithByteLimit(req, LIMITS.maxRequestBytes);
+  if (!bodyRead.ok) {
+    return Response.json(
+      {
+        error: "Request payload is too large. Try smaller screenshots or start a new chat.",
+        code: "PAYLOAD_TOO_LARGE",
+      },
+      { status: 413, headers: rlHeaders }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(bodyRead.text);
+  } catch {
+    return Response.json(
+      { error: "Invalid JSON body.", code: "INVALID_JSON" },
+      { status: 400, headers: rlHeaders }
+    );
+  }
+
+  const validation = validateChatRequest(body);
+  if (!validation.ok) {
+    return Response.json(
+      { error: validation.error, code: "INVALID_REQUEST" },
+      { status: validation.status, headers: rlHeaders }
+    );
+  }
+
   const { messages, preferences } = body as {
-    messages: Parameters<typeof streamText>[0]["messages"];
+    messages: Omit<Message, "id">[];
     preferences?: {
       favoriteTeams?: string[];
       fantasyFormat?: string;
     };
   };
+
+  let totalImages = 0;
+  for (const msg of messages) {
+    if (
+      msg &&
+      typeof msg === "object" &&
+      "experimental_attachments" in msg &&
+      msg.experimental_attachments !== undefined
+    ) {
+      const check = validateIncomingAttachments(msg.experimental_attachments);
+      if (!check.ok) {
+        return Response.json(
+          { error: check.error },
+          { status: 400, headers: rlHeaders }
+        );
+      }
+      totalImages += check.count;
+      if (totalImages > MAX_TOTAL_IMAGES_PER_REQUEST) {
+        return Response.json(
+          { error: `Too many images in one conversation request (max ${MAX_TOTAL_IMAGES_PER_REQUEST}). Start a new chat to attach more.` },
+          { status: 400, headers: rlHeaders }
+        );
+      }
+    }
+  }
+
+  let coreMessages;
+  try {
+    coreMessages = convertToCoreMessages(messages);
+  } catch {
+    return Response.json(
+      { error: "Could not process message attachments." },
+      { status: 400, headers: rlHeaders }
+    );
+  }
 
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
@@ -86,7 +231,11 @@ export async function POST(req: Request) {
   });
 
   const favTeams = Array.isArray(preferences?.favoriteTeams)
-    ? preferences.favoriteTeams.filter((t): t is string => typeof t === "string" && t.trim().length > 0).slice(0, 12)
+    ? preferences.favoriteTeams
+        .filter((t): t is string => typeof t === "string")
+        .map((t) => t.trim().slice(0, 60))
+        .filter((t) => t.length > 0)
+        .slice(0, 12)
     : [];
   const fantasyFormat =
     typeof preferences?.fantasyFormat === "string" &&
@@ -116,7 +265,7 @@ export async function POST(req: Request) {
       process.env.AI_GATEWAY_API_KEY ? modelId : modelId.replace(/^openai\//, "")
     ),
     system: `${SYSTEM_PROMPT}\n\nToday's date is ${today} (ET).${userContext}`,
-    messages,
+    messages: coreMessages,
     temperature: 0.7,
     maxSteps: 6,
     tools: {
@@ -256,5 +405,5 @@ export async function POST(req: Request) {
     },
   });
 
-  return result.toDataStreamResponse();
+  return result.toDataStreamResponse({ headers: rlHeaders });
 }

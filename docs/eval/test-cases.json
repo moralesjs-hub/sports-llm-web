@@ -1,0 +1,145 @@
+[
+  {
+    "id": "nfl-live-scores",
+    "category": "scores",
+    "prompt": "What are today's NFL scores?",
+    "expectedTools": ["get_live_scores"],
+    "mustIncludeAny": ["Matchup", "Score", "Status", "TV"],
+    "mustNotInclude": ["<br>", "<br/>", "<br />", "<div", "<table", "<span", "<p>"],
+    "mustContainQuestion": false,
+    "expectTable": true,
+    "maxChars": 2500,
+    "notes": "Expects get_live_scores and a clean Markdown table (| Matchup | Score | Status | TV |) with no raw HTML."
+  },
+  {
+    "id": "nfl-injuries-broad",
+    "category": "injuries-broad",
+    "prompt": "Who's injured in the NFL?",
+    "expectedTools": [],
+    "mustIncludeAny": ["team", "position", "player", "fantasy", "matchup", "specific"],
+    "mustNotInclude": ["<br>", "<br/>", "<br />", "<div", "<table", "<span", "<p>"],
+    "mustContainQuestion": true,
+    "expectTable": false,
+    "maxChars": 900,
+    "notes": "Broad ask should return a brief snapshot (not a league-wide dump) plus a clarifying question."
+  },
+  {
+    "id": "nfl-injuries-49ers",
+    "category": "injuries-specific",
+    "prompt": "Any 49ers injuries?",
+    "expectedTools": ["get_injuries"],
+    "mustIncludeAny": ["49ers", "San Francisco", "SF"],
+    "mustNotInclude": ["<br>", "<br/>", "<br />", "<div", "<table", "<span", "<p>"],
+    "mustContainQuestion": false,
+    "expectTable": false,
+    "maxChars": 2000,
+    "notes": "Specific team injury report should invoke get_injuries."
+  },
+  {
+    "id": "compare-chiefs-bills",
+    "category": "comparison",
+    "prompt": "Compare the Chiefs and Bills",
+    "expectedTools": ["compare_teams"],
+    "forbiddenTools": ["get_team_info"],
+    "mustIncludeAny": ["Chiefs", "Bills"],
+    "mustIncludeAll": ["Chiefs", "Bills"],
+    "mustNotInclude": ["<br>", "<br/>", "<br />", "<div", "<table", "<span", "<p>"],
+    "mustContainQuestion": false,
+    "expectTable": true,
+    "maxChars": 2200,
+    "notes": "Should call compare_teams once instead of duplicate get_team_info calls, with a clean Markdown table."
+  },
+  {
+    "id": "ncaaf-top-10-rankings",
+    "category": "rankings",
+    "prompt": "Who's in the college football Top 10?",
+    "expectedTools": ["get_rankings"],
+    "mustIncludeAny": ["Rank", "Team", "AP", "CFP", "Top 10", "#1"],
+    "mustNotInclude": ["<br>", "<br/>", "<br />", "<div", "<table", "<span", "<p>"],
+    "mustContainQuestion": false,
+    "expectTable": true,
+    "maxChars": 2000,
+    "notes": "College football Top 10 should call get_rankings and format cleanly in a Markdown table."
+  },
+  {
+    "id": "nba-standings",
+    "category": "standings",
+    "prompt": "Give me the current NBA standings",
+    "expectedTools": ["get_standings"],
+    "mustIncludeAny": ["East", "West", "Eastern", "Western", "Conference"],
+    "mustNotInclude": ["<br>", "<br/>", "<br />", "<div", "<table", "<span", "<p>"],
+    "mustContainQuestion": false,
+    "expectTable": true,
+    "maxChars": 3200,
+    "notes": "Current NBA standings should call get_standings and output clean Markdown tables."
+  },
+  {
+    "id": "player-search-ohtani",
+    "category": "player-search",
+    "prompt": "What team does Shohei Ohtani play for?",
+    "expectedTools": ["search_players"],
+    "mustIncludeAny": ["Dodgers", "Los Angeles"],
+    "mustNotInclude": ["<br>", "<br/>", "<br />", "<div", "<table", "<span", "<p>"],
+    "mustContainQuestion": false,
+    "expectTable": false,
+    "maxChars": 800,
+    "notes": "Player lookup should invoke search_players and return a crisp answer."
+  },
+  {
+    "id": "user-context-my-teams",
+    "category": "personalization",
+    "prompt": "How are my teams doing?",
+    "preferences": {
+      "favoriteTeams": ["Kansas City Chiefs", "Los Angeles Lakers"],
+      "fantasyFormat": "PPR"
+    },
+    "expectedTools": [],
+    "mustIncludeAny": ["Chiefs", "Lakers"],
+    "mustIncludeAll": ["Chiefs", "Lakers"],
+    "mustNotInclude": ["<br>", "<br/>", "<br />", "<div", "<table", "<span", "<p>"],
+    "mustContainQuestion": false,
+    "expectTable": false,
+    "maxChars": 2200,
+    "notes": "Should honor favoriteTeams preference and report on both the Chiefs and Lakers."
+  },
+  {
+    "id": "fantasy-ppr-rb-value",
+    "category": "fantasy",
+    "prompt": "Who is usually more valuable in my fantasy league, a pass-catching RB or a goal-line RB?",
+    "preferences": {
+      "fantasyFormat": "PPR"
+    },
+    "expectedTools": [],
+    "mustIncludeAny": ["PPR", "point per reception", "points per reception"],
+    "mustNotInclude": ["<br>", "<br/>", "<br />", "<div", "<table", "<span", "<p>"],
+    "mustContainQuestion": false,
+    "expectTable": false,
+    "maxChars": 1400,
+    "notes": "Should tailor value advice to PPR scoring from user preferences."
+  },
+  {
+    "id": "rules-cover-2",
+    "category": "explanation",
+    "prompt": "Explain cover 2 like I'm new to football",
+    "expectedTools": [],
+    "mustIncludeAny": ["safety", "safeties", "deep", "half", "halves", "zone"],
+    "mustNotInclude": [
+      "<br>",
+      "<br/>",
+      "<br />",
+      "<div",
+      "<table",
+      "<span",
+      "<p>",
+      "As an AI",
+      "In conclusion,",
+      "To summarize,",
+      "I hope this helps",
+      "Please let me know if"
+    ],
+    "mustContainQuestion": false,
+    "expectTable": false,
+    "maxChars": 1400,
+    "notes": "Chill buddy tone: clear, beginner-friendly, free of stiff/corporate filler."
+  }
+]
