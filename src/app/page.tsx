@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useChat } from "ai/react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -32,6 +33,7 @@ import {
   CheckCircle2,
   Copy,
   History,
+  Image as ImageIcon,
   ImagePlus,
   Loader2,
   Newspaper,
@@ -175,8 +177,7 @@ interface BlitzPreferences {
 }
 
 function formatChatError(rawMessage: string | undefined): string {
-  const fallback =
-    "Something went wrong. Check your AI_GATEWAY_API_KEY or OPENAI_API_KEY in Vercel Environment Variables.";
+  const fallback = "Something went wrong. Please try again in a moment.";
   if (!rawMessage) return fallback;
   try {
     const parsed = JSON.parse(rawMessage) as { error?: unknown };
@@ -486,7 +487,12 @@ export default function HomePage() {
   };
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    endRef.current?.scrollIntoView({
+      behavior: prefersReduced ? "auto" : "smooth",
+    });
   }, [messages, isLoading]);
 
   const handleCopy = async (id: string, text: string) => {
@@ -524,7 +530,8 @@ export default function HomePage() {
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              aria-label="History"
+              aria-label="Chat history"
+              aria-expanded={historyOpen}
               onClick={() => {
                 setPrefsOpen(false);
                 setHistoryOpen((v) => !v);
@@ -541,7 +548,8 @@ export default function HomePage() {
 
             <button
               type="button"
-              aria-label="My teams"
+              aria-label="My teams and preferences"
+              aria-expanded={prefsOpen}
               onClick={() => {
                 setHistoryOpen(false);
                 setPrefsOpen((v) => !v);
@@ -613,7 +621,7 @@ export default function HomePage() {
                         }
                       }}
                       placeholder="Add a team (e.g. Chiefs, Lakers)"
-                      className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-zinc-500 focus:outline-none"
+                      className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-100 placeholder-zinc-400 focus:border-zinc-500 focus:outline-none"
                     />
                     <button
                       type="button"
@@ -805,9 +813,8 @@ export default function HomePage() {
                     .replace(/<br\s*\/?>/gi, " · ")
                     .replace(
                       /(?<!\d-)(\b\d{1,3})\s*-\s*(\d{1,3}\b)(?!-\d)/g,
-                      "$1\u2011\u2013\u2011$2"
+                      "$1\u2060–\u2060$2"
                     )
-                    .replace(/\u2011\u2013\u2011/g, "\u2060–\u2060")
                 : "";
 
               return (
@@ -860,16 +867,10 @@ export default function HomePage() {
                     {/* Message Surface */}
                     {isUser &&
                       Array.isArray(m.experimental_attachments) &&
-                      m.experimental_attachments.some((att) =>
-                        att.contentType?.startsWith("image/") && att.url
-                      ) && (
+                      m.experimental_attachments.length > 0 && (
                         <div className="flex flex-wrap justify-end gap-2">
-                          {m.experimental_attachments
-                            .filter(
-                              (att) =>
-                                att.contentType?.startsWith("image/") && att.url
-                            )
-                            .map((att, idx) => (
+                          {m.experimental_attachments.map((att, idx) =>
+                            att.contentType?.startsWith("image/") && att.url ? (
                               /* eslint-disable-next-line @next/next/no-img-element */
                               <img
                                 key={`${m.id}-img-${idx}`}
@@ -877,7 +878,19 @@ export default function HomePage() {
                                 alt={att.name ?? "Attached sports screenshot"}
                                 className="max-h-56 max-w-[280px] rounded-xl border border-zinc-800 bg-[#121215] object-contain"
                               />
-                            ))}
+                            ) : (
+                              <span
+                                key={`${m.id}-chip-${idx}`}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300"
+                              >
+                                <ImageIcon
+                                  className="h-3.5 w-3.5 text-zinc-400"
+                                  strokeWidth={1.75}
+                                />
+                                {att.name || "Screenshot (not saved locally)"}
+                              </span>
+                            )
+                          )}
                         </div>
                       )}
 
@@ -978,6 +991,7 @@ export default function HomePage() {
                               hr: () => (
                                 <hr className="my-3 border-zinc-800" />
                               ),
+                              img: () => null,
                             }}
                           >
                             {cleanContent}
@@ -1122,6 +1136,7 @@ export default function HomePage() {
               </button>
 
               <input
+                aria-label="Ask Blitz a sports question"
                 value={input}
                 onChange={handleInputChange}
                 onPaste={(e) => {
@@ -1165,6 +1180,18 @@ export default function HomePage() {
               </button>
             </div>
           </div>
+
+          <p className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center text-[11px] text-zinc-400">
+            <span>AI can make mistakes · Not affiliated with ESPN</span>
+            <span aria-hidden="true">·</span>
+            <Link href="/privacy" className="underline-offset-2 hover:text-zinc-200 hover:underline">
+              Privacy
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/terms" className="underline-offset-2 hover:text-zinc-200 hover:underline">
+              Terms
+            </Link>
+          </p>
         </form>
       </div>
     </div>

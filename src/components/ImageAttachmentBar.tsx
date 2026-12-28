@@ -45,7 +45,7 @@ export function ImageAttachmentBar({
                 onClick={() => onRemove(img.id)}
                 aria-label={`Remove ${img.name}`}
                 title={`Remove ${img.name}`}
-                className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-500 hover:bg-zinc-800 hover:text-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
+                className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-500 hover:bg-zinc-800 hover:text-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
               >
                 <X className="h-3 w-3" strokeWidth={1.75} />
               </button>
@@ -87,7 +87,7 @@ export function ImageAttachmentBar({
               type="button"
               onClick={onDismissError}
               aria-label="Dismiss error"
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
             >
               <X className="h-3 w-3" strokeWidth={1.75} />
             </button>

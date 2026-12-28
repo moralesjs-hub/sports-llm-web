@@ -30,6 +30,7 @@ export function HistoryDrawer({
 }: HistoryDrawerProps) {
   const [confirmingClear, setConfirmingClear] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
 
@@ -45,6 +46,22 @@ export function HistoryDrawer({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         onClose();
+        return;
+      }
+      if (event.key === "Tab" && panelRef.current) {
+        const focusables = panelRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
 
@@ -92,6 +109,7 @@ export function HistoryDrawer({
 
       {/* Slide-over panel */}
       <aside
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label="Chat history"
@@ -125,7 +143,7 @@ export function HistoryDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close history"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-600"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
             >
               <X className="h-4 w-4" strokeWidth={1.75} />
             </button>
@@ -172,7 +190,7 @@ export function HistoryDrawer({
                         onClose();
                       }}
                       aria-current={isActive ? "true" : undefined}
-                      className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-2 py-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-600"
+                      className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-2 py-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
                     >
                       <span
                         className="mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center"
@@ -195,7 +213,7 @@ export function HistoryDrawer({
                         >
                           {conv.title}
                         </span>
-                        <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-400">
+                        <span className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums text-zinc-400">
                           <span>{messageLabel}</span>
                           {relativeTime && (
                             <>
@@ -212,7 +230,7 @@ export function HistoryDrawer({
                       onClick={() => onDelete(conv.id)}
                       aria-label={`Delete chat: ${conv.title}`}
                       title="Delete chat"
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-600"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>
