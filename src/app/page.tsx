@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "ai/react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { searchTeams } from "@/lib/teams";
 import {
   Activity,
   ArrowUp,
@@ -159,11 +160,22 @@ export default function HomePage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [teamDraft, setTeamDraft] = useState("");
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(0);
   const [prefs, setPrefs] = useState<BlitzPreferences>({
     favoriteTeams: [],
     fantasyFormat: "None",
   });
   const endRef = useRef<HTMLDivElement>(null);
+
+  const suggestions = useMemo(
+    () => searchTeams(teamDraft, prefs.favoriteTeams, 6),
+    [teamDraft, prefs.favoriteTeams]
+  );
+
+  useEffect(() => {
+    setActiveSuggestion(0);
+  }, [teamDraft]);
 
   useEffect(() => {
     try {
@@ -194,18 +206,25 @@ export default function HomePage() {
     }
   };
 
-  const addTeam = () => {
-    const cleaned = teamDraft.trim();
+  const addTeam = (explicitName?: string) => {
+    const candidate =
+      explicitName ??
+      suggestions[activeSuggestion]?.name ??
+      suggestions[0]?.name ??
+      teamDraft.trim();
+    const cleaned = candidate.trim();
     if (!cleaned) return;
     if (
       prefs.favoriteTeams.some((t) => t.toLowerCase() === cleaned.toLowerCase()) ||
       prefs.favoriteTeams.length >= 12
     ) {
       setTeamDraft("");
+      setShowSuggestions(false);
       return;
     }
     updatePrefs({ ...prefs, favoriteTeams: [...prefs.favoriteTeams, cleaned] });
     setTeamDraft("");
+    setShowSuggestions(false);
   };
 
   const removeTeam = (team: string) => {
@@ -314,28 +333,85 @@ export default function HomePage() {
                 >
                   Favorite teams
                 </label>
-                <div className="mt-2 flex gap-2">
-                  <input
-                    id="fav-team-input"
-                    value={teamDraft}
-                    onChange={(e) => setTeamDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addTeam();
-                      }
-                    }}
-                    placeholder="Add a team (e.g. Chiefs, Lakers)"
-                    className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-zinc-500 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={addTeam}
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 transition-colors hover:bg-zinc-700"
-                  >
-                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    Add
-                  </button>
+                <div className="relative mt-2">
+                  <div className="flex gap-2">
+                    <input
+                      id="fav-team-input"
+                      autoComplete="off"
+                      value={teamDraft}
+                      onFocus={() => setShowSuggestions(true)}
+                      onBlur={() => setTimeout(() => setShowSuggestions(false), 120)}
+                      onChange={(e) => {
+                        setTeamDraft(e.target.value);
+                        setShowSuggestions(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowDown" && suggestions.length > 0) {
+                          e.preventDefault();
+                          setActiveSuggestion((i) => (i + 1) % suggestions.length);
+                        } else if (e.key === "ArrowUp" && suggestions.length > 0) {
+                          e.preventDefault();
+                          setActiveSuggestion(
+                            (i) => (i - 1 + suggestions.length) % suggestions.length
+                          );
+                        } else if (e.key === "Escape") {
+                          setShowSuggestions(false);
+                        } else if (e.key === "Enter") {
+                          e.preventDefault();
+                          addTeam();
+                        }
+                      }}
+                      placeholder="Add a team (e.g. Chiefs, Lakers)"
+                      className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-zinc-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => addTeam()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 transition-colors hover:bg-zinc-700"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      Add
+                    </button>
+                  </div>
+
+                  {/* Instant Fuzzy Autocomplete Dropdown */}
+                  {showSuggestions && teamDraft.trim().length > 0 && (
+                    <div className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-zinc-700 bg-[#121215]">
+                      {suggestions.length > 0 ? (
+                        <ul className="divide-y divide-zinc-800/80">
+                          {suggestions.map((team, idx) => {
+                            const active = idx === activeSuggestion;
+                            return (
+                              <li key={`${team.league}-${team.name}`}>
+                                <button
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    addTeam(team.name);
+                                  }}
+                                  onMouseEnter={() => setActiveSuggestion(idx)}
+                                  className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm transition-colors ${
+                                    active
+                                      ? "bg-zinc-800 text-zinc-50"
+                                      : "text-zinc-200 hover:bg-zinc-800/60"
+                                  }`}
+                                >
+                                  <span>{team.name}</span>
+                                  <span className="text-xs text-zinc-400">
+                                    {team.league}
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        <p className="px-3 py-2 text-xs text-zinc-400">
+                          No matching team found — press Add to save &quot;{teamDraft.trim()}&quot; anyway.
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {prefs.favoriteTeams.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
