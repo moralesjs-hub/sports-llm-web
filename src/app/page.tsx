@@ -358,6 +358,12 @@ export default function HomePage() {
       return;
     }
 
+    const lastMsg = messages[messages.length - 1];
+    // Skip saving truncated/empty assistant turns (e.g. upstream 5 RPM limit after tool call)
+    if (lastMsg?.role === "assistant" && !lastMsg.content.trim()) {
+      return;
+    }
+
     const id = activeConvId ?? createConversationId();
     if (!activeConvId) {
       setActiveConvId(id);
@@ -378,7 +384,7 @@ export default function HomePage() {
 
   const startNewChat = () => {
     stop();
-    skipNextSaveRef.current = true;
+    skipNextSaveRef.current = false;
     lastSubmittedImagesRef.current = [];
     setMessages([]);
     setActiveConvId(null);
@@ -389,7 +395,7 @@ export default function HomePage() {
 
   const selectConversation = (conv: SavedConversation) => {
     stop();
-    skipNextSaveRef.current = true;
+    skipNextSaveRef.current = conv.messages.length > 0;
     lastSubmittedImagesRef.current = [];
     setActiveConvId(conv.id);
     setMessages(conv.messages);
@@ -404,7 +410,7 @@ export default function HomePage() {
     setConversations(next);
     if (activeConvIdRef.current === id) {
       stop();
-      skipNextSaveRef.current = true;
+      skipNextSaveRef.current = false;
       setMessages([]);
       setActiveConvId(null);
     }
@@ -412,7 +418,7 @@ export default function HomePage() {
 
   const handleClearAllConversations = () => {
     stop();
-    skipNextSaveRef.current = true;
+    skipNextSaveRef.current = false;
     clearAllConversations();
     conversationsRef.current = [];
     setConversations([]);
@@ -462,6 +468,7 @@ export default function HomePage() {
     if (!activeConvId) {
       setActiveConvId(createConversationId());
     }
+    skipNextSaveRef.current = false;
 
     lastSubmittedImagesRef.current = pendingImages;
     const attachments = pendingImages.map(({ name, contentType, url }) => ({
@@ -732,7 +739,7 @@ export default function HomePage() {
             {/* Minimal Underline League Tabs */}
             <nav
               aria-label="Filter league suggestions"
-              className="mt-10 flex w-full gap-5 overflow-x-auto border-b border-zinc-800"
+              className="mt-10 flex w-full gap-5 overflow-x-auto border-b border-zinc-800 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {LEAGUES.map((league) => {
                 const active = activeLeague === league.key;
@@ -760,6 +767,7 @@ export default function HomePage() {
                   key={item.prompt}
                   type="button"
                   onClick={() => {
+                    skipNextSaveRef.current = false;
                     if (!activeConvId) {
                       setActiveConvId(createConversationId());
                     }
@@ -870,6 +878,15 @@ export default function HomePage() {
                                 className="max-h-56 max-w-[280px] rounded-xl border border-zinc-800 bg-[#121215] object-contain"
                               />
                             ))}
+                        </div>
+                      )}
+
+                    {!isUser &&
+                      !m.content &&
+                      !isLoading &&
+                      toolInvocations.length > 0 && (
+                        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 px-4 py-3 text-sm text-zinc-400">
+                          Pulled the live data, then hit a brief rate limit writing the summary. Try sending that again in a few seconds.
                         </div>
                       )}
 
