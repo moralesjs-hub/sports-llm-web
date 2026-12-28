@@ -1,15 +1,11 @@
-import type { Message, ToolInvocation } from "ai";
+import type { Attachment, Message, ToolInvocation } from "ai";
 
 export const STORAGE_KEY = "blitz_chats_v1";
 export const MAX_CONVERSATIONS = 25;
 
 const MAX_TITLE_LENGTH = 42;
-const VALID_ROLES = new Set<Message["role"]>([
-  "system",
-  "user",
-  "assistant",
-  "data",
-]);
+// Match /api/chat allowed roles so restored threads never fail follow-up turns
+const VALID_ROLES = new Set<Message["role"]>(["user", "assistant"]);
 
 export interface SavedConversation {
   id: string;
@@ -70,8 +66,25 @@ function sanitizeMessage(message: Message): Message {
   const createdAt = parseCreatedAt(message.createdAt);
   const toolInvocations = sanitizeToolInvocations(message.toolInvocations);
 
-  // Strip base64 data URLs and untrusted URLs before persisting to localStorage
-  // so screenshots never blow quota or render tampered URLs on restore.
+  // Strip base64 data URLs and untrusted URLs before persisting to localStorage,
+  // keeping lightweight metadata so restored chats show a neutral placeholder chip.
+  const strippedAttachments: Attachment[] = [];
+  if (Array.isArray(message.experimental_attachments)) {
+    for (const att of message.experimental_attachments) {
+      if (!isRecord(att)) continue;
+      const name = typeof att.name === "string" ? att.name.slice(0, 120) : undefined;
+      const contentType =
+        typeof att.contentType === "string" ? att.contentType.slice(0, 64) : undefined;
+      if (name || contentType) {
+        strippedAttachments.push({
+          url: "",
+          ...(name ? { name } : {}),
+          ...(contentType ? { contentType } : {}),
+        });
+      }
+    }
+  }
+
   const sanitized: Message = {
     id: message.id,
     role: message.role,
@@ -83,6 +96,9 @@ function sanitizeMessage(message: Message): Message {
   }
   if (toolInvocations) {
     sanitized.toolInvocations = toolInvocations;
+  }
+  if (strippedAttachments.length > 0) {
+    sanitized.experimental_attachments = strippedAttachments;
   }
 
   return sanitized;
@@ -102,6 +118,9 @@ function parseSavedMessage(raw: unknown): Message | null {
     content: raw.content,
     createdAt: parseCreatedAt(raw.createdAt),
     toolInvocations: sanitizeToolInvocations(raw.toolInvocations),
+    experimental_attachments: Array.isArray(raw.experimental_attachments)
+      ? (raw.experimental_attachments as Attachment[])
+      : undefined,
   };
 
   return sanitizeMessage(message);
@@ -247,7 +266,8 @@ export function upsertConversation(
 
   const updated: SavedConversation = {
     id: conv.id,
-    title: deriveTitle(sanitizedMessages),
+    // Derive title BEFORE sanitization so image-only chats get "Screenshot chat".
+    title: deriveTitle(conv.messages),
     createdAt: conv.existingCreatedAt ?? existing?.createdAt ?? now,
     updatedAt: now,
     messages: sanitizedMessages,
