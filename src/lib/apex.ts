@@ -8,7 +8,6 @@ const TIMEOUT_MS = 10_000;
 
 export type ApexLookup =
   | "query_ngs_metrics"
-  | "search_scouting_reports"
   | "get_fantasy_outlook"
   | "get_team_figures"
   | "recent_games"
