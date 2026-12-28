@@ -1,6 +1,7 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { convertToCoreMessages, streamText, tool, type Message } from "ai";
 import { z } from "zod";
+import { askApex } from "@/lib/apex";
 import {
   getGameSummary,
   getLeagueInjuries,
@@ -56,6 +57,10 @@ Rules & live data:
 - Use get_injuries for injury reports (pass a team filter when asked about a specific team).
 - Use search_players to look up any athlete across sports.
 - Use get_rankings for college football (ncaaf) or college basketball (ncaab) Top 25 rankings.
+- Use query_ngs_metrics for how well an NFL player performs, and for NFL Next Gen Stats such as separation, time to throw or yards over expected. Say what the figure means in everyday words, next to the average at his position when you have it.
+- Use search_scouting_reports for how an NFL receiver or quarterback plays, or who plays in a certain style.
+- Use get_fantasy_outlook for every start, sit or projection question about NFL players. Projections are not promises: when it calls something a toss-up, say so.
+- Those three are figures from Apex-NGS. Say so in a few words, such as "per Apex" or "per ESPN" for the others.
 - Never guess or make up live scores, injuries, or stats. If a tool doesn't have it, be honest about it.
 - Format outputs cleanly using Markdown:
   - For multiple scores/games, ALWAYS use a compact Markdown table: | Matchup | Score | Status | TV | (use short team names like "49ers @ Chiefs" and "9–20" with no spaces around the en-dash).
@@ -401,6 +406,47 @@ export async function POST(req: Request) {
           const players = await searchAthletes(query);
           return { query, players };
         },
+      }),
+      query_ngs_metrics: tool({
+        description:
+          "Apex-NGS figures for one NFL regular season, with Next Gen Stats tracking. Give a player for his figures beside the average of his position, or a position for its top 10 in one metric.",
+        parameters: z.object({
+          player: z.string().max(60).optional().describe("Full player name, such as Ja'Marr Chase."),
+          position: z
+            .enum(["WR", "TE", "QB", "RB", "EDGE", "DT", "LB", "CB", "S", "K", "P"])
+            .optional(),
+          metric: z
+            .string()
+            .max(60)
+            .optional()
+            .describe(
+              "What to list the leaders by. WR and TE: separation, cushion, air_yards, catch_pct, targets, receptions. QB: cpoe, time_to_throw, aggressiveness, passer_rating, attempts. RB: yards_over_expected, over_expected_per_carry, stacked_box_pct, time_to_line, rush_efficiency, carries, rush_yards. Defenders: tackles, sacks, pressures, missed_tackle_pct, rating_allowed, yards_per_target_allowed, completion_allowed_pct. K: fg_pct, fg_made. P: punt_net_average."
+            ),
+          order: z
+            .enum(["highest", "lowest"])
+            .optional()
+            .describe("Leave out to start with the best."),
+          season: z.number().int().optional().describe("Leave out for the latest season."),
+        }),
+        execute: (args) => askApex("query_ngs_metrics", args),
+      }),
+      search_scouting_reports: tool({
+        description:
+          "Search Apex-NGS scouting reports on NFL receivers and quarterbacks by meaning, such as how a player wins or who plays in a certain style.",
+        parameters: z.object({
+          query: z.string().max(200).describe("What to look for, in a few words."),
+          season: z.number().int().optional().describe("Leave out for all seasons."),
+        }),
+        execute: (args) => askApex("search_scouting_reports", args),
+      }),
+      get_fantasy_outlook: tool({
+        description:
+          "Apex-NGS fantasy football projections for 1 to 4 NFL quarterbacks, running backs, receivers or tight ends in one week. For 2 or more it also says who to start.",
+        parameters: z.object({
+          players: z.array(z.string().max(60)).min(1).max(4).describe("Full player names."),
+          week: z.number().int().min(1).max(18).optional().describe("Leave out for the current week."),
+        }),
+        execute: (args) => askApex("get_fantasy_outlook", args, fantasyFormat),
       }),
       get_rankings: tool({
         description:

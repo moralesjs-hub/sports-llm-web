@@ -1,15 +1,13 @@
-# Skill: Integrating Blitz into Apex-NGS
+# Skill: Blitz inside Apex-NGS
 
-## Target Repo
-`moralesjs-hub/Apex-NGS`
-- **Backend (`src/`):** Python (`api`, `agents`, `analytics`, `db` with `pgvector`, `fantasy`, `ingestion`, `services`)
-- **Frontend (`web/`):** React + Vite + TypeScript
+Apex-NGS (`moralesjs-hub/Apex-NGS`, https://apex-ngs-ecru.vercel.app) shows this site in a frame, as its popup and its Blitz page.
+A change here is live in Apex as soon as it is deployed.
 
-## Integration Plan
-1. **Shared Persona:** Reuse Blitz's `SYSTEM_PROMPT` (chill buddy, adaptive depth, date awareness) and add an NFL Next Gen Stats scouting instruction layer.
-2. **Add Apex-Specific Tools:** Alongside the ESPN live tools, expose tools that query Apex's backend:
-   - `query_ngs_metrics` — Player efficiency & Next Gen Stats from `src/analytics`
-   - `search_scouting_reports` — Semantic search over `pgvector` embeddings in `src/db`
-   - `get_fantasy_outlook` — Fantasy projections/rankings from `src/fantasy`
-3. **Frontend Component:** Port the streaming chat UI from `src/app/page.tsx` into `web/src/` as either a dedicated `/blitz` route or a floating drawer styled with Apex's theme.
-4. **Deployment:** Keep `AI_GATEWAY_API_KEY` (and `AI_MODEL`) in Vercel Environment Variables so Blitz stays decoupled from any single model provider.
+- `src/lib/apex.ts` holds Apex's address, the lookups at Apex and the check of its messages. `NEXT_PUBLIC_APEX_URL` points at another copy of Apex. It is read when the site is built.
+- `next.config.ts` lets only Apex frame this site (`frame-ancestors`).
+- `query_ngs_metrics`, `search_scouting_reports` and `get_fantasy_outlook` ask Apex. Their arguments are declared in `src/blitz/tools.py` there, so change both.
+- Messages to Apex: `blitz:ready` once a question can be taken, `blitz:close` when Escape is pressed with nothing open. From Apex: `blitz:ask` with a question.
+- Links inside the frame have to open in a new tab.
+- Browsers save chats made inside Apex apart from those made here.
+
+The full contract is in `docs/specs/blitz-integration.md` in the Apex repository, with how to run both on one computer.
