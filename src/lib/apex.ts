@@ -1,4 +1,4 @@
-/** Apex-NGS shows this site in a frame, and answers lookups in its own NFL figures. Set NEXT_PUBLIC_APEX_URL to use another copy of it. */
+/** Apex shows this site in a frame, and answers lookups in its own NFL figures. Set NEXT_PUBLIC_APEX_URL to use another copy of it. */
 export const APEX_URL = (
   process.env.NEXT_PUBLIC_APEX_URL?.trim() || "https://apex-ngs-ecru.vercel.app"
 ).replace(/\/+$/, "");
@@ -9,7 +9,12 @@ const TIMEOUT_MS = 10_000;
 export type ApexLookup =
   | "query_ngs_metrics"
   | "search_scouting_reports"
-  | "get_fantasy_outlook";
+  | "get_fantasy_outlook"
+  | "get_team_figures"
+  | "recent_games"
+  | "role_trend"
+  | "opponent_allowed"
+  | "with_without_teammate";
 
 const SCORING: Record<string, string> = {
   PPR: "ppr",

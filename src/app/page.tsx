@@ -69,26 +69,25 @@ const PROMPTS_BY_LEAGUE: Record<
   { tag: string; prompt: string }[]
 > = {
   ALL: [
-    { tag: "NFL", prompt: "What are today's NFL scores?" },
     {
-      tag: "Matchup",
-      prompt:
-        "Compare the Chiefs and Bills right now, including records and next games.",
+      tag: "Player",
+      prompt: "What does the box score miss about Ja'Marr Chase this season?",
     },
+    { tag: "Team", prompt: "Are the Bears as good as their record?" },
+    { tag: "NFL", prompt: "What are today's NFL scores?" },
     {
       tag: "Injuries",
       prompt: "Any big NBA injuries I should know about right now?",
-    },
-    {
-      tag: "Rankings",
-      prompt: "Who's in the college football Top 10 right now?",
     },
   ],
   NFL: [
     { tag: "Scores", prompt: "What are today's NFL scores?" },
     { tag: "Standings", prompt: "Give me the current NFL standings by division." },
-    { tag: "News", prompt: "What's the biggest NFL news right now?" },
-    { tag: "Matchup", prompt: "Compare the Eagles and 49ers right now." },
+    {
+      tag: "Player",
+      prompt: "Which receivers get open the most this season?",
+    },
+    { tag: "Team", prompt: "Which is better, the Eagles' offense or defense?" },
   ],
   NBA: [
     { tag: "Scores", prompt: "What are today's NBA scores?" },
@@ -168,6 +167,16 @@ function getToolMeta(toolName: string) {
       return { label: "Scouting reports", icon: Search };
     case "get_fantasy_outlook":
       return { label: "Fantasy outlook", icon: Trophy };
+    case "get_team_figures":
+      return { label: "Team figures", icon: BarChart3 };
+    case "recent_games":
+      return { label: "Recent games", icon: Calendar };
+    case "role_trend":
+      return { label: "Role trend", icon: Activity };
+    case "opponent_allowed":
+      return { label: "Matchup", icon: ShieldAlert };
+    case "with_without_teammate":
+      return { label: "With and without", icon: Users };
     case "get_rankings":
       return { label: "Top 25 rankings", icon: Trophy };
     default:
@@ -478,7 +487,7 @@ export default function HomePage() {
     void append({ role: "user", content: prompt });
   };
 
-  // Inside Apex-NGS: its page can hand over a question, and Escape closes the popup there.
+  // Inside Apex: its page can hand over a question, and Escape closes the popup there.
   const [embedded, setEmbedded] = useState(false);
   const inApexRef = useRef({ ask: askPrompt, escape: () => {} });
   inApexRef.current = {
