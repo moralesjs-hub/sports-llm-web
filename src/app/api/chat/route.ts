@@ -2,10 +2,16 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { streamText, tool } from "ai";
 import { z } from "zod";
 import {
+  getGameSummary,
+  getLeagueInjuries,
   getLiveScores,
+  getRankings,
   getSportsNews,
   getStandings,
   getTeamInfo,
+  getTeamRoster,
+  getTeamSchedule,
+  searchAthletes,
 } from "@/lib/espn";
 
 export const maxDuration = 30;
@@ -27,12 +33,19 @@ Your voice & style:
 - Explain jargon simply when it comes up so any fan can follow along.
 
 Rules & live data:
-- Always call get_live_scores for live scores, today's games, schedules, or final results.
-- Always call get_sports_news for recent trades, injuries, headlines, or breaking news.
-- Always call get_standings for standings, records, division leaders, or playoff picture questions.
-- Always call get_team_info when the user asks about a specific team's record, next game, or latest team news.
-- Never guess or make up live scores or stats. If a tool doesn't have it, be honest about it.
-- Format scores clearly so they're easy to scan.`;
+- Use get_live_scores for live scores, today's games, schedules, or scores on a specific date (pass YYYYMMDD).
+- Use get_game_summary with a gameId (from get_live_scores or get_team_schedule) for box score leaders, venue, and detailed status.
+- Use get_sports_news for recent trades, breaking news, and league headlines.
+- Use get_standings for standings, records, division leaders, or playoff picture questions.
+- Use get_team_info for a team's record, standing summary, next game, and team-specific news.
+- Use compare_teams when comparing two teams head-to-head.
+- Use get_team_schedule for a team's recent results and upcoming games.
+- Use get_team_roster for active players, positions, and jersey numbers.
+- Use get_injuries for injury reports (pass a team filter when asked about a specific team).
+- Use search_players to look up any athlete across sports.
+- Use get_rankings for college football (ncaaf) or college basketball (ncaab) Top 25 rankings.
+- Never guess or make up live scores, injuries, or stats. If a tool doesn't have it, be honest about it.
+- Format scores and comparisons clearly so they're easy to scan.`;
 
 const leagueSchema = z.enum([
   "nfl",
@@ -64,17 +77,33 @@ export async function POST(req: Request) {
     system: `${SYSTEM_PROMPT}\n\nToday's date is ${today} (ET).`,
     messages,
     temperature: 0.7,
-    maxSteps: 4,
+    maxSteps: 6,
     tools: {
       get_live_scores: tool({
         description:
-          "Fetch live scores, game statuses, and schedules from ESPN for a sports league.",
+          "Fetch live scores, game statuses, broadcasts, and game IDs from ESPN for a league. Optional date in YYYYMMDD format.",
         parameters: z.object({
           league: leagueSchema.describe("The sports league to fetch scores for."),
+          date: z
+            .string()
+            .regex(/^\d{8}$/)
+            .optional()
+            .describe("Optional date in YYYYMMDD format (e.g. 20261227)."),
         }),
-        execute: async ({ league }) => {
-          const games = await getLiveScores(league);
-          return { league, games };
+        execute: async ({ league, date }) => {
+          const games = await getLiveScores(league, date);
+          return { league, date: date ?? "today", games };
+        },
+      }),
+      get_game_summary: tool({
+        description:
+          "Fetch detailed game summary including scores, team records, venue, and stat leaders for a specific gameId.",
+        parameters: z.object({
+          league: leagueSchema.describe("The sports league."),
+          gameId: z.string().describe("ESPN gameId returned by get_live_scores or get_team_schedule."),
+        }),
+        execute: async ({ league, gameId }) => {
+          return await getGameSummary(league, gameId);
         },
       }),
       get_sports_news: tool({
@@ -110,6 +139,77 @@ export async function POST(req: Request) {
         }),
         execute: async ({ league, team }) => {
           return await getTeamInfo(league, team);
+        },
+      }),
+      compare_teams: tool({
+        description:
+          "Fetch side-by-side snapshots of two teams in the same league (records, standings, next game, and recent news).",
+        parameters: z.object({
+          league: leagueSchema.describe("The league both teams play in."),
+          teamA: z.string().describe("First team name, nickname, or abbreviation."),
+          teamB: z.string().describe("Second team name, nickname, or abbreviation."),
+        }),
+        execute: async ({ league, teamA, teamB }) => {
+          const [first, second] = await Promise.all([
+            getTeamInfo(league, teamA),
+            getTeamInfo(league, teamB),
+          ]);
+          return { league, teamA: first, teamB: second };
+        },
+      }),
+      get_team_schedule: tool({
+        description:
+          "Fetch a team's recent results and upcoming schedule from ESPN.",
+        parameters: z.object({
+          league: leagueSchema.describe("The league the team plays in."),
+          team: z.string().describe("Team name, nickname, or abbreviation."),
+        }),
+        execute: async ({ league, team }) => {
+          return await getTeamSchedule(league, team);
+        },
+      }),
+      get_team_roster: tool({
+        description:
+          "Fetch a team's active roster (player names, positions, jersey numbers) from ESPN.",
+        parameters: z.object({
+          league: leagueSchema.describe("The league the team plays in."),
+          team: z.string().describe("Team name, nickname, or abbreviation."),
+        }),
+        execute: async ({ league, team }) => {
+          return await getTeamRoster(league, team);
+        },
+      }),
+      get_injuries: tool({
+        description:
+          "Fetch current injury reports from ESPN for a league, optionally filtered to a specific team.",
+        parameters: z.object({
+          league: leagueSchema.describe("The sports league."),
+          team: z.string().optional().describe("Optional team name filter (e.g. '49ers')."),
+        }),
+        execute: async ({ league, team }) => {
+          const reports = await getLeagueInjuries(league, team);
+          return { league, reports };
+        },
+      }),
+      search_players: tool({
+        description:
+          "Search for athletes across sports to check their league, team, and basic profile info.",
+        parameters: z.object({
+          query: z.string().describe("Player name to search for."),
+        }),
+        execute: async ({ query }) => {
+          const players = await searchAthletes(query);
+          return { query, players };
+        },
+      }),
+      get_rankings: tool({
+        description:
+          "Fetch the current Top 25 rankings for college football (ncaaf) or college basketball (ncaab).",
+        parameters: z.object({
+          league: z.enum(["ncaaf", "ncaab"]).describe("College league to fetch rankings for."),
+        }),
+        execute: async ({ league }) => {
+          return await getRankings(league);
         },
       }),
     },
