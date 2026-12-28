@@ -23,6 +23,7 @@ import {
   type PendingImage,
 } from "@/lib/image-attachments";
 import { questionFromApex } from "@/lib/apex";
+import { JUST_TALK } from "@/lib/look-up-first";
 import { searchTeams } from "@/lib/teams";
 import {
   Activity,
@@ -845,7 +846,9 @@ export default function HomePage() {
           <div className="space-y-6">
             {messages.map((m) => {
               const isUser = m.role === "user";
-              const rawToolInvocations = m.toolInvocations ?? [];
+              const rawToolInvocations = (m.toolInvocations ?? []).filter(
+                (inv) => inv.toolName !== JUST_TALK
+              );
               // Deduplicate tool badges by toolName (keeping latest state)
               const toolInvocations = Array.from(
                 new Map(rawToolInvocations.map((inv) => [inv.toolName, inv])).values()
@@ -939,9 +942,11 @@ export default function HomePage() {
                     {!isUser &&
                       !m.content &&
                       !isLoading &&
-                      toolInvocations.length > 0 && (
+                      (m.toolInvocations?.length ?? 0) > 0 && (
                         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 px-4 py-3 text-sm text-zinc-400">
-                          Pulled the live data, then hit a brief rate limit writing the summary. Try sending that again in a few seconds.
+                          {toolInvocations.length > 0
+                            ? "Pulled the live data, then hit a brief rate limit writing the summary. Try sending that again in a few seconds."
+                            : "Couldn't finish that answer. Try sending it again in a few seconds."}
                         </div>
                       )}
 

@@ -9,7 +9,7 @@
 ## When Editing `SYSTEM_PROMPT`
 1. Keep instructions crisp and specific—avoid contradictory rules.
 2. Explicitly map user intents to tools (e.g., *injuries → `get_injuries`*, *compare two teams → `compare_teams`*).
-3. Always keep the grounding rule: never guess live scores, stats, or injuries.
+3. Always keep the grounding rule: never guess live scores, stats, or injuries. `src/lib/look-up-first.ts` backs it up: the first step after a question must pick a tool, and `just_talk` is the one for greetings and rules. Keep its description strict.
 4. Always keep today's date injected so Blitz understands "today", "tonight", "this week", and the active season.
 
 ## Quick Regression Test Prompts

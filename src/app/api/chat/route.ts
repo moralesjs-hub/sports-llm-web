@@ -1,5 +1,5 @@
 import { createOpenAI } from "@ai-sdk/openai";
-import { convertToCoreMessages, streamText, tool, type Message } from "ai";
+import { convertToCoreMessages, streamText, tool, wrapLanguageModel, type Message } from "ai";
 import { z } from "zod";
 import { askApex } from "@/lib/apex";
 import {
@@ -15,6 +15,7 @@ import {
   searchAthletes,
 } from "@/lib/espn";
 import { validateIncomingAttachments } from "@/lib/image-attachments";
+import { JUST_TALK, JUST_TALK_NOTE, lookUpFirst } from "@/lib/look-up-first";
 import {
   LIMITS,
   checkRateLimit,
@@ -61,6 +62,7 @@ Rules & live data:
 - Use search_scouting_reports for how an NFL receiver or quarterback plays, or who plays in a certain style.
 - Use get_fantasy_outlook for every start, sit or projection question about NFL players. Projections are not promises: when it calls something a toss-up, say so.
 - Those three are figures from Apex-NGS. Say so in a few words, such as "per Apex" or "per ESPN" for the others.
+- Look up anything that changes (scores, schedules, standings, rosters, injuries, news, rankings, stats, projections) for every question, broad ones included. Never answer it from memory, which is out of date.
 - Never guess or make up live scores, injuries, or stats. If a tool doesn't have it, be honest about it.
 - Format outputs cleanly using Markdown:
   - For multiple scores/games, ALWAYS use a compact Markdown table: | Matchup | Score | Status | TV | (use short team names like "49ers @ Chiefs" and "9–20" with no spaces around the en-dash).
@@ -272,15 +274,24 @@ export async function POST(req: Request) {
 
   const modelId = process.env.AI_MODEL || "openai/gpt-4o-mini";
   const result = streamText({
-    model: gateway(
-      process.env.AI_GATEWAY_API_KEY ? modelId : modelId.replace(/^openai\//, "")
-    ),
+    model: wrapLanguageModel({
+      model: gateway(
+        process.env.AI_GATEWAY_API_KEY ? modelId : modelId.replace(/^openai\//, "")
+      ),
+      middleware: lookUpFirst,
+    }),
     system: `${SYSTEM_PROMPT}\n\nToday's date is ${today} (ET).${userContext}`,
     messages: coreMessages,
     temperature: 0.7,
     maxTokens: 1200,
     maxSteps: 6,
     tools: {
+      [JUST_TALK]: tool({
+        description:
+          "Answer without a lookup. Only for a greeting, a rule or term to explain, a question about this chat or a picture in it, or something that isn't sports. Never when the answer would name a current team, player, score, injury, ranking or figure.",
+        parameters: z.object({}),
+        execute: async () => ({ note: JUST_TALK_NOTE }),
+      }),
       get_live_scores: tool({
         description:
           "Fetch live scores, game statuses, broadcasts, and game IDs from ESPN for a league. Optional date in YYYYMMDD format.",
