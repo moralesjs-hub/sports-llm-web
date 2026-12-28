@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
+import { APEX_URL } from "./src/lib/apex";
 
 const securityHeaders = [
-  { key: "X-Frame-Options", value: "DENY" },
+  // Only Apex-NGS may show this site in a frame. X-Frame-Options can't name a site, so it is left out.
+  { key: "Content-Security-Policy", value: `frame-ancestors ${APEX_URL}` },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
@@ -15,7 +17,7 @@ const securityHeaders = [
   {
     key: "Content-Security-Policy-Report-Only",
     value:
-      "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self';",
+      "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';",
   },
 ];
 

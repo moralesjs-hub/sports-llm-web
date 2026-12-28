@@ -22,6 +22,7 @@ import {
   extractImageFiles,
   type PendingImage,
 } from "@/lib/image-attachments";
+import { questionFromApex } from "@/lib/apex";
 import { searchTeams } from "@/lib/teams";
 import {
   Activity,
@@ -160,6 +161,12 @@ function getToolMeta(toolName: string) {
       return { label: "Injury report", icon: ShieldAlert };
     case "search_players":
       return { label: "Player search", icon: Search };
+    case "query_ngs_metrics":
+      return { label: "Next Gen Stats", icon: BarChart3 };
+    case "search_scouting_reports":
+      return { label: "Scouting reports", icon: Search };
+    case "get_fantasy_outlook":
+      return { label: "Fantasy outlook", icon: Trophy };
     case "get_rankings":
       return { label: "Top 25 rankings", icon: Trophy };
     default:
@@ -328,6 +335,7 @@ export default function HomePage() {
     isLoading,
     stop,
     append,
+    setInput,
     setMessages,
     error,
   } = useChat({
@@ -460,6 +468,46 @@ export default function HomePage() {
       setIsProcessingImages(false);
     }
   };
+
+  const askPrompt = (prompt: string) => {
+    skipNextSaveRef.current = false;
+    if (!activeConvId) {
+      setActiveConvId(createConversationId());
+    }
+    void append({ role: "user", content: prompt });
+  };
+
+  // Inside Apex-NGS: its page can hand over a question, and Escape closes the popup there.
+  const [embedded, setEmbedded] = useState(false);
+  const inApexRef = useRef({ ask: askPrompt, escape: () => {} });
+  inApexRef.current = {
+    // While an answer is on its way the question waits in the field.
+    ask: isLoading ? setInput : askPrompt,
+    escape: () => {
+      if (!historyOpen && !prefsOpen) window.parent.postMessage({ type: "blitz:close" }, "*");
+    },
+  };
+  useEffect(() => {
+    if (!historyLoaded || window.parent === window) return;
+    setEmbedded(true);
+    const onMessage = (event: MessageEvent) => {
+      const question = questionFromApex(event, window.parent);
+      if (question) inApexRef.current.ask(question);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) inApexRef.current.escape();
+    };
+    window.addEventListener("message", onMessage);
+    window.addEventListener("keydown", onKeyDown);
+    // Neither message says anything about the visitor, so any page around this one may read it.
+    window.parent.postMessage({ type: "blitz:ready" }, "*");
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [historyLoaded]);
+  // Another page would replace the chat, and most sites refuse to open in a frame.
+  const newTab = embedded ? { target: "_blank", rel: "noopener noreferrer" } : {};
 
   const onFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -774,13 +822,7 @@ export default function HomePage() {
                 <button
                   key={item.prompt}
                   type="button"
-                  onClick={() => {
-                    skipNextSaveRef.current = false;
-                    if (!activeConvId) {
-                      setActiveConvId(createConversationId());
-                    }
-                    append({ role: "user", content: item.prompt });
-                  }}
+                  onClick={() => askPrompt(item.prompt)}
                   className="group flex w-full items-center justify-between gap-4 py-4 text-left transition-colors hover:bg-zinc-900/50 sm:px-2"
                 >
                   <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
@@ -991,6 +1033,16 @@ export default function HomePage() {
                               hr: () => (
                                 <hr className="my-3 border-zinc-800" />
                               ),
+                              a: ({ href, children }) => (
+                                <a
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="underline underline-offset-2 hover:text-zinc-50"
+                                >
+                                  {children}
+                                </a>
+                              ),
                               img: () => null,
                             }}
                           >
@@ -1164,7 +1216,7 @@ export default function HomePage() {
                     ? "Ask Blitz about scores, injuries, trades, or matchups..."
                     : `Ask Blitz about ${activeLeague}...`
                 }
-                className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none"
+                className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-base text-zinc-100 placeholder-zinc-400 focus:outline-none sm:text-sm"
               />
               <button
                 type="submit"
@@ -1184,11 +1236,11 @@ export default function HomePage() {
           <p className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center text-[11px] text-zinc-400">
             <span>AI can make mistakes · Not affiliated with ESPN</span>
             <span aria-hidden="true">·</span>
-            <Link href="/privacy" className="underline-offset-2 hover:text-zinc-200 hover:underline">
+            <Link href="/privacy" {...newTab} className="underline-offset-2 hover:text-zinc-200 hover:underline">
               Privacy
             </Link>
             <span aria-hidden="true">·</span>
-            <Link href="/terms" className="underline-offset-2 hover:text-zinc-200 hover:underline">
+            <Link href="/terms" {...newTab} className="underline-offset-2 hover:text-zinc-200 hover:underline">
               Terms
             </Link>
           </p>
