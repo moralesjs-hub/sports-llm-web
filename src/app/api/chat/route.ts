@@ -1,7 +1,12 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { streamText, tool } from "ai";
 import { z } from "zod";
-import { getLiveScores, getSportsNews } from "@/lib/espn";
+import {
+  getLiveScores,
+  getSportsNews,
+  getStandings,
+  getTeamInfo,
+} from "@/lib/espn";
 
 export const maxDuration = 30;
 
@@ -24,6 +29,8 @@ Your voice & style:
 Rules & live data:
 - Always call get_live_scores for live scores, today's games, schedules, or final results.
 - Always call get_sports_news for recent trades, injuries, headlines, or breaking news.
+- Always call get_standings for standings, records, division leaders, or playoff picture questions.
+- Always call get_team_info when the user asks about a specific team's record, next game, or latest team news.
 - Never guess or make up live scores or stats. If a tool doesn't have it, be honest about it.
 - Format scores clearly so they're easy to scan.`;
 
@@ -79,6 +86,30 @@ export async function POST(req: Request) {
         execute: async ({ league }) => {
           const headlines = await getSportsNews(league);
           return { league, headlines };
+        },
+      }),
+      get_standings: tool({
+        description:
+          "Fetch current league standings, records, win percentages, and streaks from ESPN.",
+        parameters: z.object({
+          league: leagueSchema.describe("The sports league to fetch standings for."),
+        }),
+        execute: async ({ league }) => {
+          const standings = await getStandings(league);
+          return { league, standings };
+        },
+      }),
+      get_team_info: tool({
+        description:
+          "Look up a specific team's current record, standing summary, next scheduled game, and recent team news from ESPN.",
+        parameters: z.object({
+          league: leagueSchema.describe("The league the team plays in."),
+          team: z
+            .string()
+            .describe("Team name, nickname, or abbreviation (e.g. 'Chiefs', 'Lakers', 'KC')."),
+        }),
+        execute: async ({ league, team }) => {
+          return await getTeamInfo(league, team);
         },
       }),
     },
