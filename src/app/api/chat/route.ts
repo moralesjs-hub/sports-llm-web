@@ -68,7 +68,14 @@ const leagueSchema = z.enum([
 ]);
 
 export async function POST(req: Request) {
-  const { messages } = await req.json();
+  const body = await req.json();
+  const { messages, preferences } = body as {
+    messages: Parameters<typeof streamText>[0]["messages"];
+    preferences?: {
+      favoriteTeams?: string[];
+      fantasyFormat?: string;
+    };
+  };
 
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
@@ -78,12 +85,37 @@ export async function POST(req: Request) {
     timeZone: "America/New_York",
   });
 
+  const favTeams = Array.isArray(preferences?.favoriteTeams)
+    ? preferences.favoriteTeams.filter((t): t is string => typeof t === "string" && t.trim().length > 0).slice(0, 12)
+    : [];
+  const fantasyFormat =
+    typeof preferences?.fantasyFormat === "string" &&
+    ["PPR", "Half-PPR", "Standard"].includes(preferences.fantasyFormat)
+      ? preferences.fantasyFormat
+      : null;
+
+  const userContextParts: string[] = [];
+  if (favTeams.length > 0) {
+    userContextParts.push(
+      `The user's favorite teams are: ${favTeams.join(", ")}. Prioritize these teams when answering broad questions (like "my teams", "any news?", or "who's injured?") and naturally reference them when relevant.`
+    );
+  }
+  if (fantasyFormat) {
+    userContextParts.push(
+      `The user plays in a ${fantasyFormat} fantasy league. Tailor start/sit, waiver, and player value advice to ${fantasyFormat} scoring.`
+    );
+  }
+  const userContext =
+    userContextParts.length > 0
+      ? `\n\nUser context:\n- ${userContextParts.join("\n- ")}`
+      : "";
+
   const modelId = process.env.AI_MODEL || "openai/gpt-4o-mini";
   const result = streamText({
     model: gateway(
       process.env.AI_GATEWAY_API_KEY ? modelId : modelId.replace(/^openai\//, "")
     ),
-    system: `${SYSTEM_PROMPT}\n\nToday's date is ${today} (ET).`,
+    system: `${SYSTEM_PROMPT}\n\nToday's date is ${today} (ET).${userContext}`,
     messages,
     temperature: 0.7,
     maxSteps: 6,

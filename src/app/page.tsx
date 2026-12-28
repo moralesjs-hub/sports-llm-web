@@ -15,12 +15,15 @@ import {
   Copy,
   Loader2,
   Newspaper,
+  Plus,
   RotateCcw,
   Search,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   Trophy,
   Users,
+  X,
   Zap,
 } from "lucide-react";
 
@@ -142,10 +145,78 @@ function getToolMeta(toolName: string) {
   }
 }
 
+const PREFS_STORAGE_KEY = "blitz_preferences_v1";
+const FANTASY_FORMATS = ["None", "PPR", "Half-PPR", "Standard"] as const;
+type FantasyFormat = (typeof FANTASY_FORMATS)[number];
+
+interface BlitzPreferences {
+  favoriteTeams: string[];
+  fantasyFormat: FantasyFormat;
+}
+
 export default function HomePage() {
   const [activeLeague, setActiveLeague] = useState<LeagueTab>("ALL");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [teamDraft, setTeamDraft] = useState("");
+  const [prefs, setPrefs] = useState<BlitzPreferences>({
+    favoriteTeams: [],
+    fantasyFormat: "None",
+  });
   const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(PREFS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<BlitzPreferences>;
+        setPrefs({
+          favoriteTeams: Array.isArray(parsed.favoriteTeams)
+            ? parsed.favoriteTeams.filter((t): t is string => typeof t === "string")
+            : [],
+          fantasyFormat:
+            parsed.fantasyFormat && FANTASY_FORMATS.includes(parsed.fantasyFormat)
+              ? parsed.fantasyFormat
+              : "None",
+        });
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const updatePrefs = (next: BlitzPreferences) => {
+    setPrefs(next);
+    try {
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const addTeam = () => {
+    const cleaned = teamDraft.trim();
+    if (!cleaned) return;
+    if (
+      prefs.favoriteTeams.some((t) => t.toLowerCase() === cleaned.toLowerCase()) ||
+      prefs.favoriteTeams.length >= 12
+    ) {
+      setTeamDraft("");
+      return;
+    }
+    updatePrefs({ ...prefs, favoriteTeams: [...prefs.favoriteTeams, cleaned] });
+    setTeamDraft("");
+  };
+
+  const removeTeam = (team: string) => {
+    updatePrefs({
+      ...prefs,
+      favoriteTeams: prefs.favoriteTeams.filter((t) => t !== team),
+    });
+  };
+
+  const hasPrefs =
+    prefs.favoriteTeams.length > 0 || prefs.fantasyFormat !== "None";
 
   const {
     messages,
@@ -158,6 +229,12 @@ export default function HomePage() {
     error,
   } = useChat({
     api: "/api/chat",
+    body: {
+      preferences: {
+        favoriteTeams: prefs.favoriteTeams,
+        fantasyFormat: prefs.fantasyFormat === "None" ? undefined : prefs.fantasyFormat,
+      },
+    },
   });
 
   useEffect(() => {
@@ -196,17 +273,119 @@ export default function HomePage() {
             </div>
           </div>
 
-          {messages.length > 0 && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setMessages([])}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800"
+              onClick={() => setPrefsOpen((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                prefsOpen
+                  ? "border-zinc-600 bg-zinc-800 text-zinc-50"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800"
+              }`}
             >
-              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-              New chat
+              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+              My teams
+              {hasPrefs && (
+                <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" />
+              )}
             </button>
-          )}
+
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMessages([])}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800"
+              >
+                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                New chat
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Solid Flat Preferences Drawer */}
+        {prefsOpen && (
+          <div className="border-t border-zinc-800 bg-[#0e0e10]">
+            <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+              <div className="flex-1">
+                <label
+                  htmlFor="fav-team-input"
+                  className="text-xs font-medium text-zinc-300"
+                >
+                  Favorite teams
+                </label>
+                <div className="mt-2 flex gap-2">
+                  <input
+                    id="fav-team-input"
+                    value={teamDraft}
+                    onChange={(e) => setTeamDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addTeam();
+                      }
+                    }}
+                    placeholder="Add a team (e.g. Chiefs, Lakers)"
+                    className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-zinc-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={addTeam}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 transition-colors hover:bg-zinc-700"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Add
+                  </button>
+                </div>
+                {prefs.favoriteTeams.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {prefs.favoriteTeams.map((team) => (
+                      <span
+                        key={team}
+                        className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-xs text-zinc-200"
+                      >
+                        {team}
+                        <button
+                          type="button"
+                          onClick={() => removeTeam(team)}
+                          aria-label={`Remove ${team}`}
+                          className="text-zinc-400 hover:text-zinc-100"
+                        >
+                          <X className="h-3 w-3" strokeWidth={1.75} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="shrink-0">
+                <span className="text-xs font-medium text-zinc-300">
+                  Fantasy format
+                </span>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {FANTASY_FORMATS.map((fmt) => {
+                    const active = prefs.fantasyFormat === fmt;
+                    return (
+                      <button
+                        key={fmt}
+                        type="button"
+                        onClick={() => updatePrefs({ ...prefs, fantasyFormat: fmt })}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                          active
+                            ? "border-[#22c55e] bg-[#22c55e] text-[#0a0a0b]"
+                            : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
+                        }`}
+                      >
+                        {fmt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Content */}
