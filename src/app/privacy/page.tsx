@@ -36,7 +36,7 @@ export default function PrivacyPage() {
             stored only in your browser&apos;s <code className="rounded bg-zinc-800 px-1.5 py-0.5 text-xs">localStorage</code>.
             Uploaded image data URLs are stripped before chats are saved locally.
             Clearing your browser storage removes them immediately. Chats you have
-            with Blitz inside Apex-NGS are saved apart from those on this site,
+            with Blitz inside Apex are saved apart from those on this site,
             and some browsers delete them when you close the browser.
           </p>
         </section>
@@ -60,9 +60,9 @@ export default function PrivacyPage() {
               name) to ESPN&apos;s public endpoints.
             </li>
             <li>
-              <strong>Apex-NGS:</strong> When Blitz looks up Next Gen Stats,
+              <strong>Apex:</strong> When Blitz looks up Next Gen Stats,
               scouting reports, or fantasy projections, it sends the player
-              names or search words to Apex-NGS, and nothing about you.
+              names or search words to Apex, and nothing about you.
             </li>
           </ul>
         </section>

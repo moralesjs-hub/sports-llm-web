@@ -59,9 +59,13 @@ Rules & live data:
 - Use search_players to look up any athlete across sports.
 - Use get_rankings for college football (ncaaf) or college basketball (ncaab) Top 25 rankings.
 - Use query_ngs_metrics for how well an NFL player performs, and for NFL Next Gen Stats such as separation, time to throw or yards over expected. Say what the figure means in everyday words, next to the average at his position when you have it.
+- For how good an NFL player or team is, answer in this order, in 3 or 4 short sentences: the stat every fan knows, then what it leaves out, then a one-line verdict on whether the box score has it right. When the lookup gives box_score_and_what_it_misses, or box_score beside what_it_misses, use those two and their ranks. Compare two players or teams the same way, with one lookup each. Never turn it into a prediction.
+- When a question names players and a week in brackets, such as "(Start or sit: A or B, week 16, PPR)", it is about that fantasy choice. Answer the question that was asked, for those players and that scoring.
 - Use search_scouting_reports for how an NFL receiver or quarterback plays, or who plays in a certain style.
 - Use get_fantasy_outlook for every start, sit or projection question about NFL players. Projections are not promises: when it calls something a toss-up, say so.
-- Those three are figures from Apex-NGS. Say so in a few words, such as "per Apex" or "per ESPN" for the others.
+- Use get_team_figures for how good an NFL team's offense or defense really is.
+- Use recent_games, role_trend, opponent_allowed and with_without_teammate for questions about one NFL player's or matchup's fantasy numbers.
+- Those are figures from Apex, which shows NFL fans what the box score misses. Say so in a few words, such as "per Apex" or "per ESPN" for the others.
 - Look up anything that changes (scores, schedules, standings, rosters, injuries, news, rankings, stats, projections) for every question, broad ones included. Never answer it from memory, which is out of date.
 - Never guess or make up live scores, injuries, or stats. If a tool doesn't have it, be honest about it.
 - Format outputs cleanly using Markdown:
@@ -420,7 +424,7 @@ export async function POST(req: Request) {
       }),
       query_ngs_metrics: tool({
         description:
-          "Apex-NGS figures for one NFL regular season, with Next Gen Stats tracking. Give a player for his figures beside the average of his position, or a position for its top 10 in one metric.",
+          "Apex figures for one NFL regular season, with Next Gen Stats tracking. Give a player for his figures beside the average of his position, or a position for its top 10 in one metric.",
         parameters: z.object({
           player: z.string().max(60).optional().describe("Full player name, such as Ja'Marr Chase."),
           position: z
@@ -443,7 +447,7 @@ export async function POST(req: Request) {
       }),
       search_scouting_reports: tool({
         description:
-          "Search Apex-NGS scouting reports on NFL receivers and quarterbacks by meaning, such as how a player wins or who plays in a certain style.",
+          "Search Apex scouting reports on NFL receivers and quarterbacks by meaning, such as how a player wins or who plays in a certain style.",
         parameters: z.object({
           query: z.string().max(200).describe("What to look for, in a few words."),
           season: z.number().int().optional().describe("Leave out for all seasons."),
@@ -452,12 +456,57 @@ export async function POST(req: Request) {
       }),
       get_fantasy_outlook: tool({
         description:
-          "Apex-NGS fantasy football projections for 1 to 4 NFL quarterbacks, running backs, receivers or tight ends in one week. For 2 or more it also says who to start.",
+          "Apex fantasy football projections for 1 to 4 NFL quarterbacks, running backs, receivers or tight ends in one week. For 2 or more it also says who to start.",
         parameters: z.object({
           players: z.array(z.string().max(60)).min(1).max(4).describe("Full player names."),
           week: z.number().int().min(1).max(18).optional().describe("Leave out for the current week."),
         }),
         execute: (args) => askApex("get_fantasy_outlook", args, fantasyFormat),
+      }),
+      get_team_figures: tool({
+        description:
+          "How good an NFL team's offense and defense are on every play this season, beside the points it scores and gives up, with league ranks.",
+        parameters: z.object({
+          team: z.string().max(60).describe("Team name or code, such as Bears or CHI."),
+          season: z.number().int().optional().describe("Leave out for the latest season."),
+        }),
+        execute: (args) => askApex("get_team_figures", args),
+      }),
+      recent_games: tool({
+        description:
+          "An NFL quarterback's, running back's, receiver's or tight end's game log, newest first, with fantasy points and statistics for each game. For how he has done lately.",
+        parameters: z.object({
+          player: z.string().max(60).describe("Full player name."),
+          games: z.number().int().min(1).max(17).optional().describe("How many games. Leave out for 5."),
+          season: z.number().int().optional().describe("Leave out for this season."),
+        }),
+        execute: (args) => askApex("recent_games", args, fantasyFormat),
+      }),
+      role_trend: tool({
+        description:
+          "Whether an NFL player's role is growing or shrinking: snaps, targets, carries, and expected against actual fantasy points in his last 4 games against earlier this season.",
+        parameters: z.object({ player: z.string().max(60).describe("Full player name.") }),
+        execute: (args) => askApex("role_trend", args, fantasyFormat),
+      }),
+      opponent_allowed: tool({
+        description:
+          "How good a fantasy matchup an NFL defense is: the points it allows per game to one position, its league rank and its last 5 games.",
+        parameters: z.object({
+          team: z.string().max(60).describe("The defense: a team name or code, such as Bengals or CIN."),
+          position: z.enum(["QB", "RB", "WR", "TE"]),
+          season: z.number().int().optional().describe("Leave out for this season."),
+        }),
+        execute: (args) => askApex("opponent_allowed", args, fantasyFormat),
+      }),
+      with_without_teammate: tool({
+        description:
+          "An NFL player's averages in games a teammate played against games the teammate missed.",
+        parameters: z.object({
+          player: z.string().max(60).describe("Full player name."),
+          teammate: z.string().max(60).describe("Full name of the teammate."),
+          season: z.number().int().optional().describe("Leave out for this season."),
+        }),
+        execute: (args) => askApex("with_without_teammate", args, fantasyFormat),
       }),
       get_rankings: tool({
         description:
