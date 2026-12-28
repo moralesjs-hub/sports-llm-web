@@ -31,8 +31,9 @@ function clearUpstashEnv() {
 
 describe("LIMITS", () => {
   it("exports sensible defaults", () => {
-    assert.equal(LIMITS.maxRequests, 20);
+    assert.equal(LIMITS.maxRequests, 15);
     assert.equal(LIMITS.windowSeconds, 60);
+    assert.equal(LIMITS.dailyMaxRequests, 100);
     assert.equal(LIMITS.maxMessagesPerRequest, 40);
     assert.equal(LIMITS.maxUserMessageChars, 2000);
     assert.equal(LIMITS.maxImageAttachments, 2);
@@ -129,18 +130,21 @@ describe("checkRateLimit (Upstash REST backend)", () => {
     process.env.RATE_LIMIT_MAX_REQUESTS = "2";
     process.env.RATE_LIMIT_WINDOW_SECONDS = "60";
 
-    let capturedUrl = "";
-    let capturedAuth = "";
-    let capturedBody = null;
-    let count = 0;
+    const captured = [];
+    const counts = new Map();
 
     globalThis.fetch = async (url, init) => {
-      count += 1;
-      capturedUrl = String(url);
-      capturedAuth = init?.headers?.Authorization ?? "";
-      capturedBody = JSON.parse(String(init?.body ?? "[]"));
+      const body = JSON.parse(String(init?.body ?? "[]"));
+      const redisKey = body[0][1];
+      const nextCount = (counts.get(redisKey) ?? 0) + 1;
+      counts.set(redisKey, nextCount);
+      captured.push({
+        url: String(url),
+        auth: init?.headers?.Authorization ?? "",
+        body,
+      });
       return new Response(
-        JSON.stringify([{ result: count }, { result: 1 }]),
+        JSON.stringify([{ result: nextCount }, { result: 1 }]),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
     };
@@ -150,11 +154,13 @@ describe("checkRateLimit (Upstash REST backend)", () => {
     assert.equal(r1.backend, "upstash");
     assert.equal(r1.allowed, true);
     assert.equal(r1.remaining, 1);
-    assert.equal(capturedUrl, "https://example.upstash.io/pipeline");
-    assert.equal(capturedAuth, "Bearer secret-token");
-    assert.equal(capturedBody[0][0], "INCR");
-    assert.equal(capturedBody[1][0], "EXPIRE");
-    assert.equal(capturedBody[1][2], 60);
+    assert.equal(captured.length, 2);
+    assert.equal(captured[0].url, "https://example.upstash.io/pipeline");
+    assert.equal(captured[0].auth, "Bearer secret-token");
+    assert.equal(captured[0].body[0][0], "INCR");
+    assert.equal(captured[0].body[1][0], "EXPIRE");
+    assert.equal(captured[0].body[1][2], 60);
+    assert.equal(captured[1].body[1][2], 86400);
 
     await checkRateLimit(key);
     const r3 = await checkRateLimit(key);

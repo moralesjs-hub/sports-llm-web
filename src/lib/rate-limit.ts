@@ -26,8 +26,10 @@ function parsePositiveIntEnv(name: string, fallback: number): number {
 }
 
 export const LIMITS = Object.freeze({
-  maxRequests: parsePositiveIntEnv("RATE_LIMIT_MAX_REQUESTS", 20),
+  maxRequests: parsePositiveIntEnv("RATE_LIMIT_MAX_REQUESTS", 15),
   windowSeconds: parsePositiveIntEnv("RATE_LIMIT_WINDOW_SECONDS", 60),
+  dailyMaxRequests: parsePositiveIntEnv("RATE_LIMIT_DAILY_MAX", 100),
+  dailyWindowSeconds: 86_400,
   maxMessagesPerRequest: parsePositiveIntEnv("MAX_MESSAGES_PER_REQUEST", 40),
   maxUserMessageChars: parsePositiveIntEnv("MAX_USER_MESSAGE_CHARS", 2000),
   maxImageAttachments: parsePositiveIntEnv("MAX_IMAGE_ATTACHMENTS", 2),
@@ -45,6 +47,11 @@ function getEffectiveLimits() {
       "RATE_LIMIT_WINDOW_SECONDS",
       LIMITS.windowSeconds
     ),
+    dailyMaxRequests: parsePositiveIntEnv(
+      "RATE_LIMIT_DAILY_MAX",
+      LIMITS.dailyMaxRequests
+    ),
+    dailyWindowSeconds: LIMITS.dailyWindowSeconds,
     maxMessagesPerRequest: parsePositiveIntEnv(
       "MAX_MESSAGES_PER_REQUEST",
       LIMITS.maxMessagesPerRequest
@@ -185,7 +192,10 @@ async function checkUpstashRateLimit(
       cache: "no-store",
     });
 
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`[rate-limit] Upstash returned HTTP ${res.status}; falling back to memory`);
+      return null;
+    }
 
     const payload: unknown = await res.json();
     if (!Array.isArray(payload) || payload.length === 0) return null;
@@ -213,7 +223,8 @@ async function checkUpstashRateLimit(
         : Math.max(1, Math.ceil((resetAt - now) / 1000)),
       backend: "upstash",
     };
-  } catch {
+  } catch (err) {
+    console.warn("[rate-limit] Upstash request failed; falling back to memory:", err instanceof Error ? err.message : "unknown");
     return null;
   } finally {
     clearTimeout(timeout);
@@ -245,25 +256,54 @@ export function getClientIp(req: Request): string {
 
 export async function checkRateLimit(key: string): Promise<RateLimitResult> {
   const normalizedKey = (key || "unknown").trim().slice(0, 128) || "unknown";
-  const { maxRequests, windowSeconds } = getEffectiveLimits();
+  const { maxRequests, windowSeconds, dailyMaxRequests, dailyWindowSeconds } =
+    getEffectiveLimits();
   const now = Date.now();
 
   const upstashUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
   const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
 
   if (upstashUrl && upstashToken) {
-    const upstashResult = await checkUpstashRateLimit(
-      normalizedKey,
+    const burst = await checkUpstashRateLimit(
+      `b:${normalizedKey}`,
       upstashUrl,
       upstashToken,
       maxRequests,
       windowSeconds,
       now
     );
-    if (upstashResult) return upstashResult;
+    if (burst && !burst.allowed) return burst;
+    if (burst) {
+      const daily = await checkUpstashRateLimit(
+        `d:${normalizedKey}`,
+        upstashUrl,
+        upstashToken,
+        dailyMaxRequests,
+        dailyWindowSeconds,
+        now
+      );
+      if (daily && !daily.allowed) return daily;
+      return burst;
+    }
   }
 
-  return checkMemoryRateLimit(normalizedKey, maxRequests, windowSeconds, now);
+  const burst = checkMemoryRateLimit(
+    `b:${normalizedKey}`,
+    maxRequests,
+    windowSeconds,
+    now
+  );
+  if (!burst.allowed) return burst;
+
+  const daily = checkMemoryRateLimit(
+    `d:${normalizedKey}`,
+    dailyMaxRequests,
+    dailyWindowSeconds,
+    now
+  );
+  if (!daily.allowed) return daily;
+
+  return burst;
 }
 
 export function rateLimitHeaders(
@@ -350,14 +390,10 @@ function countMessageImages(message: Record<string, unknown>): number {
 function hasUnsafeFilePart(parts: unknown[]): boolean {
   for (const part of parts) {
     if (!isPlainObject(part)) continue;
-    if (part.type === "file") {
+    // The UI sends screenshots strictly via experimental_attachments; reject
+    // inline file/image parts so SVG/GIF/remote URLs and cap bypasses are blocked.
+    if (part.type === "file" || part.type === "image") {
       return true;
-    }
-    if (part.type === "image") {
-      const img = part.image;
-      if (typeof img === "string" && !img.startsWith("data:image/")) {
-        return true;
-      }
     }
   }
   return false;

@@ -355,8 +355,12 @@ export async function getTeamRoster(league: LeagueKey, teamQuery: string) {
 export async function getLeagueInjuries(league: LeagueKey, teamFilter?: string) {
   const path = LEAGUE_PATHS[league];
   const url = `https://site.api.espn.com/apis/site/v2/sports/${path}/injuries`;
-  // NFL injuries payload exceeds Next.js's 2MB data cache limit (~11.7MB)
-  const res = await fetch(url, { cache: "no-store" });
+  // NFL injuries payload exceeds Next.js's 2MB data cache limit (~11.7MB); keep cache for other leagues.
+  const fetchOpts: RequestInit =
+    league === "nfl"
+      ? { cache: "no-store", signal: AbortSignal.timeout(8000) }
+      : { next: { revalidate: 300 }, signal: AbortSignal.timeout(8000) };
+  const res = await fetch(url, fetchOpts);
   if (!res.ok) {
     throw new Error(`ESPN injuries failed for ${league}: ${res.status}`);
   }

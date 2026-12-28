@@ -80,6 +80,59 @@ export function isValidImageDataUrl(url: string): boolean {
   return BASE64_BODY_REGEX.test(base64);
 }
 
+function hasValidMagicBytes(url: string, contentType: AllowedImageType): boolean {
+  const commaIdx = url.indexOf(",");
+  if (commaIdx === -1) return false;
+  // Decode just the first 16 base64 chars -> 12 bytes (enough for PNG, JPEG, WebP)
+  const sample = url.slice(commaIdx + 1, commaIdx + 17);
+  if (sample.length < 16) return false;
+
+  let bytes: Uint8Array;
+  try {
+    if (typeof atob === "function") {
+      const bin = atob(sample);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    } else {
+      bytes = new Uint8Array(Buffer.from(sample, "base64"));
+    }
+  } catch {
+    return false;
+  }
+
+  if (contentType === "image/png") {
+    return (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47
+    );
+  }
+  if (contentType === "image/jpeg") {
+    return (
+      bytes.length >= 3 &&
+      bytes[0] === 0xff &&
+      bytes[1] === 0xd8 &&
+      bytes[2] === 0xff
+    );
+  }
+  if (contentType === "image/webp") {
+    return (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  return false;
+}
+
 export function validateIncomingAttachments(
   attachments: unknown
 ): { ok: true; count: number } | { ok: false; error: string } {
@@ -142,6 +195,13 @@ export function validateIncomingAttachments(
       return {
         ok: false,
         error: `${label} content type does not match its image data.`,
+      };
+    }
+
+    if (!hasValidMagicBytes(url, contentType)) {
+      return {
+        ok: false,
+        error: `${label} file header does not match ${contentType}.`,
       };
     }
   }
