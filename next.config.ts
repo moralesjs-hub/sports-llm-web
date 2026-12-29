@@ -2,8 +2,8 @@ import type { NextConfig } from "next";
 import { APEX_URL } from "./src/lib/apex";
 
 const securityHeaders = [
-  // Only Apex-NGS may show this site in a frame. X-Frame-Options can't name a site, so it is left out.
-  { key: "Content-Security-Policy", value: `frame-ancestors ${APEX_URL}` },
+  // Allow same-origin framing (when served under Apex's /blitz path) and Apex-NGS directly.
+  { key: "Content-Security-Policy", value: `frame-ancestors 'self' ${APEX_URL}` },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
@@ -22,6 +22,17 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  basePath: "/blitz",
+  async redirects() {
+    return [
+      {
+        source: "/",
+        destination: "/blitz",
+        basePath: false,
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {
