@@ -54,8 +54,11 @@ export interface FrameMessage {
 }
 
 /** The question in a message from the Apex page around this one, or null for anything else. */
-export function questionFromApex(event: FrameMessage, parent: unknown): string | null {
-  if (event.source !== parent || event.origin !== new URL(APEX_URL).origin) return null;
+export function questionFromApex(event: FrameMessage, parent: unknown, selfOrigin?: string): string | null {
+  if (event.source !== parent) return null;
+  const allowed = [new URL(APEX_URL).origin];
+  if (selfOrigin) allowed.push(selfOrigin);
+  if (!allowed.includes(event.origin)) return null;
   const data = event.data as { type?: unknown; text?: unknown } | null;
   if (data?.type !== "blitz:ask" || typeof data.text !== "string") return null;
   return data.text.trim().slice(0, 2000) || null;

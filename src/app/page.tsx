@@ -236,6 +236,11 @@ export default function HomePage() {
     favoriteTeams: [],
     fantasyFormat: "None",
   });
+  const prefsRef = useRef<BlitzPreferences>(prefs);
+  const prefsBody = () => ({
+    favoriteTeams: prefsRef.current.favoriteTeams,
+    fantasyFormat: prefsRef.current.fantasyFormat === "None" ? undefined : prefsRef.current.fantasyFormat,
+  });
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const conversationsRef = useRef<SavedConversation[]>([]);
@@ -265,7 +270,7 @@ export default function HomePage() {
       const saved = localStorage.getItem(PREFS_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<BlitzPreferences>;
-        setPrefs({
+        const loaded: BlitzPreferences = {
           favoriteTeams: Array.isArray(parsed.favoriteTeams)
             ? parsed.favoriteTeams.filter((t): t is string => typeof t === "string")
             : [],
@@ -273,7 +278,9 @@ export default function HomePage() {
             parsed.fantasyFormat && FANTASY_FORMATS.includes(parsed.fantasyFormat)
               ? parsed.fantasyFormat
               : "None",
-        });
+        };
+        prefsRef.current = loaded;
+        setPrefs(loaded);
       }
     } catch {
       // Ignore storage errors
@@ -283,6 +290,7 @@ export default function HomePage() {
   }, []);
 
   const updatePrefs = (next: BlitzPreferences) => {
+    prefsRef.current = next;
     setPrefs(next);
     try {
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
@@ -347,13 +355,10 @@ export default function HomePage() {
     setMessages,
     error,
   } = useChat({
-    api: "/api/chat",
+    api: "/blitz/api/chat",
     keepLastMessageOnError: false,
     body: {
-      preferences: {
-        favoriteTeams: prefs.favoriteTeams,
-        fantasyFormat: prefs.fantasyFormat === "None" ? undefined : prefs.fantasyFormat,
-      },
+      preferences: prefsBody(),
     },
     onError: () => {
       if (lastSubmittedImagesRef.current.length > 0) {
@@ -482,7 +487,7 @@ export default function HomePage() {
     if (!activeConvId) {
       setActiveConvId(createConversationId());
     }
-    void append({ role: "user", content: prompt });
+    void append({ role: "user", content: prompt }, { body: { preferences: prefsBody() } });
   };
 
   // Inside Apex: its page can hand over a question, and Escape closes the popup there.
@@ -499,7 +504,7 @@ export default function HomePage() {
     if (!historyLoaded || window.parent === window) return;
     setEmbedded(true);
     const onMessage = (event: MessageEvent) => {
-      const question = questionFromApex(event, window.parent);
+      const question = questionFromApex(event, window.parent, window.location.origin);
       if (question) inApexRef.current.ask(question);
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -535,6 +540,7 @@ export default function HomePage() {
     }));
 
     handleSubmit(e, {
+      body: { preferences: prefsBody() },
       experimental_attachments: attachments.length > 0 ? attachments : undefined,
       allowEmptySubmit: attachments.length > 0,
     });
@@ -576,6 +582,14 @@ export default function HomePage() {
               <h1 className="font-display text-base font-semibold tracking-tight text-zinc-100">
                 Blitz
               </h1>
+              {!embedded && (
+                <a
+                  href="/"
+                  className="text-xs text-zinc-400 underline-offset-2 transition-colors hover:text-zinc-100 hover:underline"
+                >
+                  Back to Apex
+                </a>
+              )}
               <span className="hidden items-center gap-1.5 text-xs text-zinc-400 sm:inline-flex">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" />
                 Live sports
@@ -700,10 +714,8 @@ export default function HomePage() {
                               <li key={`${team.league}-${team.name}`}>
                                 <button
                                   type="button"
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    addTeam(team.name);
-                                  }}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => addTeam(team.name)}
                                   onMouseEnter={() => setActiveSuggestion(idx)}
                                   className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm transition-colors ${
                                     active
